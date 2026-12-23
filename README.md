@@ -1,0 +1,296 @@
+# SE-INTELLECT
+
+A complete, production-style academic learning platform for **Cambridge International** (IGCSE, O Level, AS Level, A Level) and **Uganda National Curriculum / UNEB** (UCE, UACE) students — revision notes, exam-style practice, past-paper library, a full student dashboard, and a **private Administrator Portal with a real content management system (CMS)**.
+
+Built as a single repository: a React single-page application served by an Express API with a SQLite database and local file storage.
+
+---
+
+## 1. Quick start
+
+**Requirements:** Node.js **22.5 or newer** (the backend uses Node's built-in `node:sqlite` module), npm, and a modern browser. Chrome or Edge is only needed for the automated end-to-end tests.
+
+```bash
+cd "ELAM'S WORK"
+npm install
+
+# 1. Create the database, generate the seed PDFs and load the original SE-INTELLECT library
+npm run seed:reset
+
+# 2. Create the first administrator (there are NO default or hard-coded admin accounts)
+npm run admin:create -- --email admin@your-school.org --password "YourStrongPass123" --name "Your Name"
+
+# 3. Build the frontend and start the server
+npm run build
+npm start
+```
+
+Then open:
+
+| Portal | URL |
+| --- | --- |
+| Student site | http://localhost:4173 |
+| Administrator Portal | http://localhost:4173/admin/login |
+
+The administrator password must be at least 10 characters and include a letter and a number. You can create more administrators either from the CLI or from **Admin Settings → Administrators** (an existing administrator must re-enter their own password to authorise the invitation).
+
+### Development mode
+
+```bash
+npm run dev
+```
+
+Runs the API on `http://localhost:4000` (with auto-reload) and the Vite dev server on `http://localhost:5173`, which proxies `/api` to the backend.
+
+### Useful scripts
+
+| Script | What it does |
+| --- | --- |
+| `npm run seed:reset` | Deletes the local database and uploaded resources, then re-seeds curricula, subjects, topics, questions, original PDFs and 51 library resources. |
+| `npm run seed` | Seeds only if the database is empty. |
+| `npm run admin:create -- --email … --password … --name …` | Creates (or authorises) an administrator account through the secure server CLI. |
+| `npm run generate:pdfs` | Regenerates the seed PDFs in `server/uploads/seed/`. |
+| `npm run build` | Builds the React app into `dist/`. |
+| `npm start` | Serves the API and the built app on port `4173` (`PORT` to override). |
+| `npm run test:e2e` | Runs the browser end-to-end suite in `tests/e2e.mjs` against a running server. |
+
+### Environment variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `4173` (`4000` in dev API) | HTTP port. |
+| `SEINTELLECT_DB` | `server/data/se-intellect.db` | SQLite database file. |
+| `E2E_BASE_URL` | `http://localhost:4173` | Target for the e2e suite. |
+| `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` | test admin created by the suite | Administrator used by the e2e suite. |
+| `CHROME_PATH` | auto-detected Chrome/Edge | Browser executable for the e2e suite. |
+
+---
+
+## 2. A note on Supabase
+
+The original brief asked for Supabase (Auth, Postgres, Storage, RLS). In this build environment the managed Supabase/cloud service could not be activated, so **the platform ships with a self-contained backend that implements the same schema, rules and security requirements locally** — it is fully working, not a mock:
+
+| Supabase concept | Local implementation in this project |
+| --- | --- |
+| `auth.users` + `profiles` | `users` table (`server/db.js`) with scrypt-hashed passwords |
+| `user_roles` | `user_roles` table (`student`, `admin`); never writable from the student site |
+| Auth sessions / JWTs | `user_sessions` table storing **SHA-256 hashes** of session tokens, delivered as separate `httpOnly` cookies (`sei_session`, `sei_admin_session`) |
+| `login_activity` | `login_activity` table (successful and failed attempts, reason, IP, device, linked session) |
+| `admin_audit_logs` | `admin_audit_logs` table (who, what, entity, details JSON, IP, time) |
+| Postgres tables | SQLite (WAL mode, foreign keys) with the tables `curricula`, `qualifications`, `subjects`, `topics`, `resource_categories`, `resources`, `questions`, `attempts`, `saved_notes`, `saved_resources`, `bookmarks`, `activity_log`, `donations`, `settings` |
+| Storage bucket `educational-resources` | Folder `server/uploads/resources/` served **only** through permission-checked API endpoints (`/api/resources/:id/file`, `/download`) |
+| RLS policies | Server-side authorisation on every endpoint: `requireStudent`, `requireAdmin`, `canAccessResource()` (public / registered students), ownership checks on student records |
+| Service-role key | Not needed — no privileged credentials exist in frontend code or configuration |
+
+Nothing in the React app talks to the database directly, and no secrets are shipped to the browser. Every `/api/admin/*` route verifies the administrator role on the server on every request.
+
+If you later move to hosted Supabase, the table and column names were chosen to map almost one-to-one (see `server/db.js`), and the API routes in `server/routes/` are the only place that would need to change.
+
+---
+
+## 3. What is included
+
+### Student experience
+
+- **Home page** with the headline *"Your Journey to Academic Excellence Starts Here."*, instant search, curriculum overview and featured subjects.
+- **12 subjects**, each with its own page and topic list: Mathematics, Biology, Chemistry, Physics, English, Business Studies, Economics, Computer Science, ICT, Geography, History, Additional Mathematics.
+- **Topic learning pages** with revision notes, highlighted definitions, step-by-step explanations, worked examples, formula lists, exam tips, common mistakes, diagrams, KaTeX-rendered maths, embedded practice questions with model answers and mark schemes.
+- **Past Papers library** and **Study Resources** with filters (curriculum, qualification, subject, category, year, session, paper, search) and an in-site **PDF viewer** (zoom, page navigation, fit-to-width, download, mobile reading). Word/PowerPoint/image resources open in a viewer or download sheet depending on type.
+- **Practice & Exam mode**: multiple-choice, short-answer and structured questions; practice mode marks each answer instantly with feedback; exam mode runs a countdown timer and marks the whole paper at the end. Attempts are saved with total marks, percentage, per-question review, weak topics and time taken.
+- **Revision Notes library**: searchable, grouped by subject, downloadable as PDF.
+- **Student dashboard**: greeting, curriculum, selected subjects, topic progress, recent attempts, saved notes/resources, bookmarked questions, performance charts (Chart.js) and activity.
+- **Powerful search** (navbar button, `/` shortcut or `/search`) across subjects, topics, notes, past papers, questions, formulas and definitions.
+- **Accounts**: registration with curriculum, qualification and subject selection; secure login; password reset via a security question; profile editing.
+- **Donate page** (`/pricing`, also reachable at `/donate`; the navbar link is labelled **Donate**): SE-INTELLECT is free — there are no premium plans or paywalls. The page shows two ways to support the platform, both going to **0701 160 820**: **Airtel Mobile Money** (USSD steps, copy-number button) and **Debit / Credit Card (Mastercard)**. A donate form records a pledge with a reference (e.g. `SEI-D-0001`), chosen amount and method, then shows step-by-step completion instructions. Card numbers, PINs and OTPs are never collected on the site.
+- Fully responsive (desktop, laptop, tablet, Android, iPhone) with reduced-motion support and print styles for results.
+
+### Administrator Portal (`/admin/login`)
+
+A private portal completely separate from the student experience, with its own login page, its own session cookie and server-side role checks.
+
+| Section | Capabilities |
+| --- | --- |
+| **Overview** | Registered students, active users right now, total login sessions, new registrations, students registered today/this week, failed logins today, published resources, active administrators; registration trend, logins (success vs failed), curriculum distribution, subject popularity; recent registrations, sign-in attempts and admin actions. |
+| **Registered Students** | Search, filter by curriculum/status, sort by registration date, last login or name; Student ID, full name, email, curriculum, registration date, last login, account status; **View profile** shows subjects, learning progress, practice attempts, saved notes/resources, activity, login history and sessions; suspend/reactivate with an audited reason. |
+| **Login Activity** | Chronological record of every student and admin sign-in attempt with date, time, status, failure reason, session information, device and IP. Filters: Today, Yesterday, Last 7 days, Last 30 days, custom range, All/Successful/Failed (failed shown separately), portal and search. Passwords and tokens are never stored or shown. |
+| **Live Activity** | Authenticated sessions that are active right now (respecting the configurable inactivity timeout), auto-refreshing every 10 seconds, with session start, last activity, idle/active status, device/IP and an **End session** action. |
+| **Student Progress** | Topic completion and practice performance per student, with averages and “active this week”. |
+| **Content Management (CMS)** | See below. |
+| **Examination Management** | Create, edit, preview and delete multiple-choice, short-answer and structured questions with options, marking schemes, keywords, model answers and explanations. |
+| **Admin Settings** | Platform name, support email, inactivity timeout, registration availability, site announcement; administrator accounts (invite with your own password, suspend/reactivate); curricula & qualifications; resource categories; subjects & topics (including full revision-note content editing); the donation number (default `0701160820`); **Donations** tab listing every pledge with confirmed total, Airtel/Mastercard counts, status (pledged → confirmed → cancelled) and delete. |
+| **Audit Logs** | Every administrative action with administrator, action, entity, details JSON and IP address. Entries are written by the server only. |
+| **Logout** | Revokes the admin session on the server. |
+
+### Content Management System (CMS)
+
+- **Add New Resource**: drag-and-drop or browse for a file (PDF, DOCX, DOC, PPTX, PPT, JPG, PNG; max 60 MB), automatic detection from the file name (category, qualification, subject, year, session, paper number, board), title, description, curriculum → qualification → subject → topic cascade, category, exam year, session, paper number, linked past paper (for mark schemes), visibility (**Public / Registered Students Only** — every resource is free for registered students; rows saved earlier as “premium” are treated as registered-only) and **Save as draft** or **Publish resource**.
+- **Bulk upload**: up to 25 files at once with per-file validation, duplicate detection, auto-categorisation, editable metadata per file, batch defaults, upload progress, per-file results and the option to upload flagged duplicates anyway or return to fix failed files.
+- **Resource library**: search and filters (curriculum, qualification, subject, category, status, visibility, year, sort), pagination, and actions **Preview, Download, Edit metadata, Replace file, Publish/Unpublish, Delete**. Replacing a file increments the resource version while keeping its placement and links.
+- **Content organisation tree**: curriculum → qualification → subject → category with live counts; selecting a category filters the library.
+- **Content statistics**: totals per category, storage used, downloads and recently uploaded files.
+- **Automatic integration**: a published resource is immediately searchable and visible on the matching student subject page, the Past Papers / Study Resources / Revision Notes libraries and site search, subject to its visibility. Drafts are never visible to students.
+- **Duplicate detection** uses the SHA-256 checksum of the file; an identical file returns a clear warning (`DUPLICATE_FILE`) instead of silently overwriting.
+
+### Authentic materials policy
+
+The library contains **only original SE-INTELLECT practice materials** generated by the platform (practice papers, mark schemes, revision notes, worksheets, formula sheets, study guides) — no official examination papers are fabricated. Resources are marked as “SE-INTELLECT original” unless an administrator explicitly ticks *“This is a genuine official examination paper or mark scheme”* when uploading legitimately sourced material.
+
+---
+
+## 4. Security model
+
+- Passwords hashed with **scrypt** and a per-user salt; verification is timing-safe.
+- Session tokens are random 256-bit values stored **only as SHA-256 hashes** in `user_sessions`; cookies are `httpOnly`, `SameSite=Lax`, and `Secure` when served over HTTPS.
+- Separate cookies for students (`sei_session`) and administrators (`sei_admin_session`) — signing out of one portal never affects the other.
+- Role checks on the server for every admin endpoint (`requireAdmin`), student endpoint (`requireStudent`) and resource download (`canAccessResource`).
+- Students cannot promote themselves: `PATCH /api/profile` ignores role fields; roles live in `user_roles`.
+- Failed sign-in attempts are rate limited (student 6 per 15 minutes, admin 5 per 15 minutes) and logged with the reason, IP and device.
+- Uploads are validated by extension, MIME type, size (60 MB) and stored under random UUID names; the original file name is kept only as metadata.
+- Admin accounts exist only through the server CLI (`npm run admin:create`) or an invitation confirmed with the inviter's own password. There are no default credentials and no credentials in frontend code.
+- Every administrative change is written to `admin_audit_logs` (including logins, publish/unpublish, uploads, deletes, suspensions, settings and role changes).
+
+---
+
+## 5. Testing
+
+```bash
+# terminal 1 — fresh database, admin, build and server
+npm run seed:reset
+npm run admin:create -- --email admin@your-school.org --password "YourStrongPass123" --name "Admin"
+npm run build
+npm start
+
+# terminal 2
+npm run test:e2e
+```
+
+`tests/e2e.mjs` drives the real app in Chrome/Edge with `playwright-core` and covers **152 checks**:
+
+- API health and rejection of unauthenticated admin requests
+- Administrator login page, invalid credentials, show/hide password, successful login, sidebar and all nine portal pages, settings tabs, question preview
+- Student registration, role/cookie isolation, appearance in Registered Students, profile modal
+- Failed vs successful logins recorded separately in Login Activity
+- Students blocked from `/admin/*`, all `/api/admin/*` endpoints and role escalation
+- Live Activity sessions
+- CMS single upload with auto-categorisation → visible on the student subject page, search, PDF viewer (canvas render, zoom), download permissions, unpublish/publish, edit metadata, replace file (version 2)
+- Bulk upload of two PDFs → visible on the Biology and Chemistry pages
+- Practice session with instant marking → results page and dashboard
+- Public/student pages render, KaTeX maths, revision-note PDF download, past-paper library
+- 3D animated logo: six-face cube with the SE-INTELLECT emblem on every face and a running rotation animation
+- Donate page: navbar link renamed, no premium/paid content, both methods (Airtel Mobile Money + Mastercard) show 0701 160 820, copy-number button, Airtel and Mastercard pledges → receipts with references and instructions, validation, private admin API, old plan-interest endpoint gone
+- Admin Donations tab: pledges listed, status changed to confirmed, confirmed total updates, test pledges deleted in cleanup
+- Mobile (390 px) and tablet (820 px) overflow checks for the student site, donate page/modal and admin portal
+- Audit log entries, admin logout and session revocation, cleanup of test resources and test donation pledges
+
+The suite creates uniquely named test students (which remain in a development database) and deletes the test resources it uploads. Run it against a fresh seeded database, then `npm run seed:reset` again if you want a completely clean library.
+
+---
+
+## 6. Project structure
+
+```
+ELAM'S WORK/
+├── index.html                 Vite entry
+├── package.json
+├── vite.config.js
+├── public/favicon.svg
+├── scripts/generate-pdfs.js   Generates original seed PDFs with pdfkit
+├── server/
+│   ├── index.js               Express app, API mounts, static dist/, SPA fallback
+│   ├── db.js                  SQLite schema + helpers (node:sqlite)
+│   ├── security.js            scrypt hashing, tokens, validation
+│   ├── middleware.js          Cookies, session resolution, requireStudent / requireAdmin
+│   ├── user-service.js        Sessions, login activity, user serialisation
+│   ├── helpers.js             Upload handling, error helpers
+│   ├── grading.js             Keyword-based auto-marking
+│   ├── pdf-utils.js / pdf-builders.js   Generated notes and practice papers
+│   ├── seed.js                Curricula, subjects, topics, questions, resources
+│   ├── create-admin.js        Secure CLI for administrator accounts
+│   ├── content/               Curricula, subjects, topics, questions, seed resources
+│   ├── routes/
+│   │   ├── auth.js            Student auth, password reset, /me
+│   │   ├── admin-auth.js      Admin login, logout, /me
+│   │   ├── admin.js           Monitoring, CMS, exams, settings, audit logs
+│   │   ├── public.js          Subjects, topics, resources, search, meta
+│   │   └── student.js         Practice, attempts, bookmarks, progress, profile, dashboard
+│   ├── uploads/seed/          51 generated original PDFs
+│   ├── uploads/resources/     Uploaded files (the "educational-resources" storage)
+│   └── data/se-intellect.db     SQLite database (created by seed)
+├── src/
+│   ├── main.jsx, App.jsx
+│   ├── styles/                base.css (design system), public.css, admin.css
+│   ├── lib/                   api.js, hooks.js, format.js, charts.js, icons.js
+│   ├── context/               AuthContext, AdminAuthContext, ToastContext
+│   ├── components/            Navbar, Footer, Logo (3D animated), SearchOverlay, PdfViewer, ResourceViewer, ResourceCard, ResourceLibrary, MathText, Modal, Ui…
+│   └── pages/
+│       ├── Home, Subjects, SubjectDetail, Topic, PastPapers, StudyResources,
+│       │   RevisionNotes, SearchPage, Practice, AttemptResult, Pricing,
+│       │   Dashboard, Profile, Login, Register, ForgotPassword, NotFound
+│       └── admin/
+│           ├── AdminLogin, AdminLayout, AdminOverview, AdminStudents,
+│           │   AdminLoginActivity, AdminLiveActivity, AdminProgress, AdminContent,
+│           │   AdminExaminations, AdminSettings, AdminAuditLogs
+│           ├── StudentDetailsModal, QuestionFormModal, TopicFormModal, AdminUi
+│           ├── content/       ResourceFormModal, BulkUploadModal, ReplaceFileModal
+│           └── settings/      PlatformTab, AdminsTab, TaxonomyTab, SubjectsTab, DonationsTab
+└── tests/e2e.mjs              Browser end-to-end suite
+```
+
+---
+
+## 7. Routes
+
+**Student site:** `/` · `/subjects` · `/subjects/:slug` · `/subjects/:slug/topics/:topicSlug` · `/past-papers` · `/study-resources` · `/revision-notes` · `/practice` · `/pricing` (Donate, also `/donate`) · `/search` · `/dashboard` · `/results/:id` · `/profile` · `/login` · `/register` · `/forgot-password`
+
+**Administrator Portal:** `/admin/login` · `/admin/dashboard` · `/admin/students` · `/admin/login-activity` · `/admin/live-activity` · `/admin/progress` · `/admin/content` · `/admin/examinations` · `/admin/settings` · `/admin/audit-logs`
+
+---
+
+## 8. Design
+
+- Math-paper background (subtle green grid) with paper-white surfaces.
+- Palette: light green `#A8D5B5`, deep green `#286B4B`, soft green `#E8F3EB`, paper `#FAFCF9`, white `#FFFFFF`, text `#26352D`, borders `#DCE8DF`; light-only, no bright yellow/orange and no dark page backgrounds.
+- Typography: **Fraunces** (display) and **Manrope** (interface), bundled locally via `@fontsource-variable`.
+- Branding: **SE-INTELLECT** wordmark with an animated 3D logo cube (CSS 3D transforms, floating spark, shadow ring) used in the navbar, footer and both login pages.
+- Icons: Lucide. Charts: Chart.js. Maths: KaTeX. PDF rendering: pdf.js (bundled worker).
+
+---
+
+## 9. Known limitations
+
+- **Local backend instead of hosted Supabase** — see section 2. All security requirements are enforced server-side, but there is no external managed database or object storage.
+- **Auto-marking of written answers is keyword-based** (one mark per matched marking point). It is consistent and explainable, but it is not a human examiner; model answers and explanations are always shown after marking.
+- **Single-server deployment**: uploads live on local disk under `server/uploads/resources`, so horizontal scaling would require shared storage.
+- **E2E test students** are not deleted (there is no delete-student endpoint by design; accounts are suspended, not erased). Reset the database with `npm run seed:reset` for a clean state.
+- Official past papers are not included; only original SE-INTELLECT materials ship with the platform. Administrators can upload legitimately sourced official papers and mark them as official.
+
+---
+
+## 10. Publishing the project on GitHub
+
+This folder is already a Git repository with an initial commit and a `.gitignore` that keeps out `node_modules/`, the `dist/` build, the local SQLite database (`server/data/*.db*`) and uploads. Those are recreated automatically the first time the server runs (`npm install`, `npm run build`, `npm start` — the library seeds itself if the database is empty).
+
+### Push it to your own GitHub account
+
+1. Create an empty repository on GitHub (no README, no .gitignore): go to <https://github.com/new>, name it e.g. `se-intellect`, and click **Create repository**.
+2. In a terminal inside this folder (`ELAM'S WORK`), connect the repository and push:
+
+```bash
+git remote add origin https://github.com/<your-username>/se-intellect.git
+git branch -M main
+git push -u origin main
+```
+
+If Git asks for a password, use a **Personal Access Token** (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens, with *Contents: Read and write* on that repository) as the password, or sign in with Git Credential Manager.
+
+Afterwards, `git add .`, `git commit -m "..."` and `git push` publish any new changes.
+
+### Important: GitHub Pages cannot host the backend
+
+GitHub Pages only serves static files, so it can show the frontend but **not** the Node.js API, login, admin portal, uploads or the SQLite database. To run the complete platform online, use a host that runs Node.js — for example Render, Railway, Fly.io or any VPS:
+
+- Build command: `npm install --include=dev && npm run build`
+- Start command: `node server/index.js` (the server listens on the `PORT` environment variable and binds `0.0.0.0`)
+- Runtime: Node.js **22.5 or newer** (the app uses the built-in `node:sqlite` module)
+- Add a persistent disk (e.g. mounted at `server/data` and `server/uploads`) if registrations, uploads and donations must survive restarts and redeploys.
+- No database server is needed — SQLite is embedded in the app.

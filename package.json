@@ -1,0 +1,45 @@
+{
+  "name": "se-intellect",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SE-INTELLECT - a premium academic learning platform for Cambridge International and Uganda National Curriculum (UNEB) students, with a private Administrator Portal and content management system.",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c green,cyan \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "cross-env PORT=4000 node server/index.js",
+    "dev:client": "vite",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "seed": "node server/seed.js",
+    "seed:reset": "node server/seed.js --reset",
+    "admin:create": "node server/create-admin.js",
+    "generate:pdfs": "node scripts/generate-pdfs.js",
+    "test:e2e": "node tests/e2e.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/fraunces": "^5.2.8",
+    "@fontsource-variable/manrope": "^5.2.8",
+    "chart.js": "^4.4.9",
+    "cookie-parser": "^1.4.7",
+    "express": "^4.21.2",
+    "katex": "^0.16.21",
+    "lucide-react": "^0.468.0",
+    "multer": "^2.5.0",
+    "pdfjs-dist": "^4.10.38",
+    "pdfkit": "^0.15.2",
+    "react": "^18.3.1",
+    "react-chartjs-2": "^5.3.0",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "cross-env": "^7.0.3",
+    "playwright-core": "^1.49.1",
+    "vite": "^6.0.7"
+  }
+}

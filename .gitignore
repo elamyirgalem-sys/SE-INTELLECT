@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Frontend build output (created by `npm run build`)
+dist/
+
+# Environment and local secrets
+.env
+.env.*
+*.local
+
+# Local SQLite database (auto-created and seeded on first run)
+server/data/*.db
+server/data/*.db-shm
+server/data/*.db-wal
+server/data/*.db-journal
+server/data/*.sqlite
+server/data/*.sqlite3
+
+# Uploaded resources and generated seed PDFs (seed PDFs are regenerated on first run)
+server/uploads/resources/
+server/uploads/tmp/
+server/uploads/seed/
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+.tmp*
+*.tmp
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
