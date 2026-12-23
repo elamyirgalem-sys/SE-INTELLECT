@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Search, ArrowRight, NotebookPen, FileText, ListChecks, Timer, TrendingUp, Library, CheckCircle2, GraduationCap, Sparkles, BookOpen,
+  Search, ArrowRight, NotebookPen, FileText, ListChecks, Timer, TrendingUp, Library, CheckCircle2, GraduationCap, Sparkles, BookOpen, Video, Play,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useApi, usePageTitle } from '../lib/hooks.js';
@@ -19,6 +19,7 @@ const FEATURES = [
   { icon: Timer, title: 'Timed exam mode', text: 'Sit a paper under exam conditions. The timer runs, you review at the end, and every question is marked against the mark scheme.' },
   { icon: TrendingUp, title: 'Progress you can actually see', text: 'Track topics completed, scores over time, study activity and the topics that need another look — all from your dashboard.' },
   { icon: Library, title: 'One searchable study library', text: 'Worksheets, study guides, formula sheets, notes and diagrams organised by curriculum, qualification, subject and year.' },
+  { icon: Video, title: 'Video studies you can watch anytime', text: 'Teacher-uploaded video lessons explain tricky topics step by step. Watch, pause and rewind at your own pace.' },
 ];
 
 const STEPS = [
@@ -37,10 +38,12 @@ export default function Home() {
   const { data: subjectsData } = useApi('/subjects');
   const { data: site } = useApi('/site-settings');
   const { data: papersData } = useApi('/resources?category=past-paper');
+  const { data: videosData } = useApi('/videos');
 
   const subjects = subjectsData?.subjects || [];
   const stats = meta?.stats || {};
   const featured = (papersData?.items || []).slice(0, 3);
+  const featuredVideos = (videosData?.items || []).slice(0, 3);
 
   const submitSearch = (e) => {
     e.preventDefault();
@@ -328,6 +331,38 @@ export default function Home() {
                   onOpen={(res) => setViewer({ open: true, id: res.id, initial: res })}
                   onOpenMarkScheme={(ms) => setViewer({ open: true, id: ms.id, initial: ms })}
                 />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ---------- Featured video lessons ---------- */}
+      {featuredVideos.length > 0 && (
+        <section className="section section-tight-top">
+          <div className="container">
+            <div className="section-head">
+              <div>
+                <span className="eyebrow">Video studies</span>
+                <h2>Watch your way through a topic.</h2>
+                <p>Short, focused video lessons uploaded by your teachers — start watching in one click.</p>
+              </div>
+              <Link to="/videos" className="link-arrow">
+                Open Video Studies <ArrowRight size={16} />
+              </Link>
+            </div>
+            <div className="video-grid">
+              {featuredVideos.map((v) => (
+                <Link key={v.id} to={`/videos?v=${v.id}`} className="video-card">
+                  <div className="video-thumb">
+                    <span className="video-thumb-play"><Play size={20} /></span>
+                    <span className="video-thumb-dur">{v.subject?.name || 'Video lesson'}</span>
+                  </div>
+                  <div className="video-card-body">
+                    <strong>{v.title}</strong>
+                    <span className="video-card-date">{v.description || 'Watch lesson'}</span>
+                  </div>
+                </Link>
               ))}
             </div>
           </div>

@@ -3243,3 +3243,89 @@
   background: #f4f6f4;
   color: var(--muted);
 }
+
+/* ---------- Video Studies (admin) ---------- */
+.video-dropzone {
+  border: 2px dashed var(--green-300, #b7d5c3);
+  border-radius: 14px;
+  background: var(--green-50, #f2f8f4);
+  padding: 18px;
+  transition: border-color .16s ease, background .16s ease;
+}
+.video-dropzone.is-over {
+  border-color: var(--green-700, #286b4b);
+  background: var(--green-100, #e8f3eb);
+}
+.video-dropzone.has-error {
+  border-color: var(--danger, #c2410c);
+}
+.video-drop-empty {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--green-900, #0e4a30);
+  padding: 22px 12px;
+}
+.video-drop-empty strong {
+  font-size: 1rem;
+}
+.video-drop-empty span {
+  font-size: .84rem;
+  color: var(--ink-soft, #5c6b62);
+}
+.video-drop-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.video-drop-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  background: var(--green-700, #286b4b);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.video-drop-file strong {
+  display: block;
+  font-size: .94rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 340px;
+}
+.video-drop-file span:not(.badge) {
+  font-size: .8rem;
+  color: var(--ink-soft, #5c6b62);
+}
+.upload-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: .82rem;
+  font-weight: 700;
+  color: var(--green-900, #0e4a30);
+}
+.upload-progress-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--green-100, #e8f3eb);
+  overflow: hidden;
+  transition: width .2s ease;
+}
+.admin-video-player {
+  width: 100%;
+  max-height: 62vh;
+  border-radius: 12px;
+  background: #0b1e15;
+  display: block;
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, ExternalLink, FileStack, FolderKanban, LayoutDashboard, LogIn, LogOut, Menu, ScrollText, Settings, ShieldCheck, TrendingUp, Users, X,
+  Activity, ExternalLink, FileStack, FolderKanban, LayoutDashboard, LogIn, LogOut, Menu, PlaySquare, ScrollText, Settings, ShieldCheck, TrendingUp, Users, X,
 } from 'lucide-react';
 import { useAdminAuth } from '../../context/AdminAuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
@@ -23,6 +23,7 @@ const SECTIONS = [
     title: 'Content',
     items: [
       { to: '/admin/content', label: 'Content Management', icon: FolderKanban },
+      { to: '/admin/videos', label: 'Video Studies', icon: PlaySquare },
       { to: '/admin/examinations', label: 'Examination Management', icon: FileStack },
     ],
   },

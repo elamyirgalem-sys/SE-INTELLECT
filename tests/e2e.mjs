@@ -34,6 +34,7 @@ const BULK_TITLES = [`UNEB UCE Biology Revision Notes 2024`, `UNEB UCE Chemistry
 
 const results = [];
 const createdResourceIds = new Set();
+const createdVideoIds = new Set();
 
 function record(name, pass, detail = '') {
   results.push({ name, pass, detail });
@@ -55,10 +56,10 @@ async function step(label, fn) {
 }
 
 // ---------- tiny fetch helpers for API-level checks ----------
-async function api(method, urlPath, { body, cookie, raw = false } = {}) {
-  const headers = {};
+async function api(method, urlPath, { body, cookie, raw = false, headers: extraHeaders = {} } = {}) {
+  const headers = { ...extraHeaders };
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
-  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
+  if (body !== undefined && !isForm && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
   if (cookie) headers.Cookie = cookie;
   const res = await fetch(BASE + urlPath, {
     method,
@@ -239,8 +240,8 @@ async function main() {
   // =========================================================
   await step('Admin sidebar and all portal pages', async () => {
     const labels = (await admin.locator('.admin-nav-link').allInnerTexts()).map((t) => t.trim());
-    const expected = ['Overview', 'Registered Students', 'Login Activity', 'Live Activity', 'Student Progress', 'Content Management', 'Examination Management', 'Admin Settings', 'Audit Logs'];
-    assert('Sidebar lists all nine admin sections', expected.every((e) => labels.includes(e)), labels.join(', '));
+    const expected = ['Overview', 'Registered Students', 'Login Activity', 'Live Activity', 'Student Progress', 'Content Management', 'Video Studies', 'Examination Management', 'Admin Settings', 'Audit Logs'];
+    assert('Sidebar lists all ten admin sections', expected.every((e) => labels.includes(e)), labels.join(', '));
 
     const pages = [
       ['/admin/dashboard', 'Overview'],
@@ -249,6 +250,7 @@ async function main() {
       ['/admin/live-activity', 'Live Activity'],
       ['/admin/progress', 'Student Progress'],
       ['/admin/content', 'Content Management'],
+      ['/admin/videos', 'Video Studies'],
       ['/admin/examinations', 'Examination Management'],
       ['/admin/settings', 'Admin Settings'],
       ['/admin/audit-logs', 'Audit Logs'],
@@ -905,6 +907,52 @@ async function main() {
   });
 
   // =========================================================
+  await step('Video Studies: admin upload, streaming and student playback', async () => {
+    // Generate a tiny valid MP4 with ffmpeg if available, otherwise use a minimal ftyp/moov placeholder.
+    const vidPath = path.join(TMP_DIR, `e2e-video-${RUN}.mp4`);
+    const ffmpeg = spawnSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=0x0e4a30:s=160x90:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', vidPath], { encoding: 'utf8' });
+    const hasFfmpeg = ffmpeg.status === 0 && fs.existsSync(vidPath) && fs.statSync(vidPath).size > 0;
+    const videoTitle = `E2E Video Lesson ${RUN}`;
+
+    const fd = new FormData();
+    const bytes = hasFfmpeg ? fs.readFileSync(vidPath) : Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex');
+    fd.append('file', new Blob([bytes], { type: 'video/mp4' }), `e2e-video-${RUN}.mp4`);
+    fd.append('title', videoTitle);
+    fd.append('description', 'A short test lesson for video studies.');
+    fd.append('visibility', 'public');
+    fd.append('status', 'published');
+    const up = await api('POST', '/api/admin/videos', { body: fd, cookie: adminCookie });
+    assert('Administrator can upload a video lesson', up.status === 201 && up.data?.video?.title === videoTitle, `status ${up.status}`);
+    const videoId = up.data?.video?.id;
+    if (videoId) createdVideoIds.add(videoId);
+
+    const pub = await api('GET', '/api/videos');
+    assert('Uploaded video appears in the public Video Studies API', pub.status === 200 && (pub.data?.items || []).some((v) => v.id === videoId && v.canWatch));
+
+    const stream = await api('GET', `/api/videos/${videoId}/stream`, { raw: true });
+    assert('Video stream returns playable content with byte-range support', stream.status === 200 && String(stream.headers.get('content-type') || '').includes('video') && String(stream.headers.get('accept-ranges') || '') === 'bytes', `status ${stream.status}`);
+    const range = await api('GET', `/api/videos/${videoId}/stream`, { raw: true, headers: { Range: 'bytes=0-15' } });
+    assert('Video stream supports HTTP 206 partial range requests', range.status === 206 && String(range.headers.get('content-range') || '').startsWith('bytes 0-15/'), `status ${range.status}`);
+
+    await admin.goto(`${BASE}/admin/videos`, { waitUntil: 'networkidle' });
+    assert('Admin Video Studies page lists the uploaded video', (await admin.locator('.admin-page').innerText()).includes(videoTitle));
+
+    await student.goto(`${BASE}/videos`, { waitUntil: 'networkidle' });
+    assert('Video Studies page is reachable from the student site', (await student.locator('h1').first().innerText()).trim() === 'Video Studies');
+    assert('Navbar includes a Video Studies link', (await student.locator('.nav-links .nav-link', { hasText: 'Video Studies' }).count()) === 1);
+    assert('Published video appears in the student video player', (await student.locator('.video-stage-info h2').innerText()).includes(videoTitle));
+    assert('HTML5 video element is rendered with a stream source', (await student.locator('.video-stage-media video').getAttribute('src')) === `/api/videos/${videoId}/stream`);
+
+    // Unpublishing hides it from students immediately
+    const unpub = await api('POST', `/api/admin/videos/${videoId}/unpublish`, { cookie: adminCookie });
+    assert('Administrator can unpublish a video', unpub.status === 200 && unpub.data?.video?.status === 'draft');
+    const pubAfter = await api('GET', '/api/videos');
+    assert('Unpublished video is hidden from the student site', !(pubAfter.data?.items || []).some((v) => v.id === videoId));
+    const repub = await api('POST', `/api/admin/videos/${videoId}/publish`, { cookie: adminCookie });
+    assert('Administrator can re-publish a video', repub.status === 200 && repub.data?.video?.status === 'published');
+  });
+
+  // =========================================================
   await step('Mobile responsiveness', async () => {
     const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     const m = await mobileCtx.newPage();
@@ -982,6 +1030,13 @@ async function main() {
       if (del.status === 200) removed += 1;
     }
     assert('Test resources removed from the library', removed === createdResourceIds.size, `${removed}/${createdResourceIds.size} deleted`);
+
+    let videosRemoved = 0;
+    for (const id of createdVideoIds) {
+      const del = await api('DELETE', `/api/admin/videos/${id}`, { cookie });
+      if (del.status === 200) videosRemoved += 1;
+    }
+    assert('Test video lessons removed', videosRemoved === createdVideoIds.size, `${videosRemoved}/${createdVideoIds.size} deleted`);
 
     const list = await api('GET', '/api/admin/donations', { cookie });
     const testDonations = (list.data?.items || []).filter((d) => d.email.startsWith('e2e.donate.') && d.email.endsWith('@se-intellect.test'));

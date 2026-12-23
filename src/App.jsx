@@ -8,6 +8,7 @@ import Topic from './pages/Topic.jsx';
 import PastPapers from './pages/PastPapers.jsx';
 import RevisionNotes from './pages/RevisionNotes.jsx';
 import StudyResources from './pages/StudyResources.jsx';
+import VideoStudies from './pages/VideoStudies.jsx';
 import Practice from './pages/Practice.jsx';
 import Pricing from './pages/Pricing.jsx';
 import SearchPage from './pages/SearchPage.jsx';
@@ -26,6 +27,7 @@ import AdminLoginActivity from './pages/admin/AdminLoginActivity.jsx';
 import AdminLiveActivity from './pages/admin/AdminLiveActivity.jsx';
 import AdminProgress from './pages/admin/AdminProgress.jsx';
 import AdminContent from './pages/admin/AdminContent.jsx';
+import AdminVideos from './pages/admin/AdminVideos.jsx';
 import AdminExaminations from './pages/admin/AdminExaminations.jsx';
 import AdminSettings from './pages/admin/AdminSettings.jsx';
 import AdminAuditLogs from './pages/admin/AdminAuditLogs.jsx';
@@ -42,6 +44,7 @@ export default function App() {
         <Route path="/past-papers" element={<PastPapers />} />
         <Route path="/revision-notes" element={<RevisionNotes />} />
         <Route path="/study-resources" element={<StudyResources />} />
+        <Route path="/videos" element={<VideoStudies />} />
         <Route path="/practice" element={<Practice />} />
         <Route path="/pricing" element={<Pricing />} />
         <Route path="/donate" element={<Pricing />} />
@@ -88,6 +91,7 @@ export default function App() {
         <Route path="live-activity" element={<AdminLiveActivity />} />
         <Route path="progress" element={<AdminProgress />} />
         <Route path="content" element={<AdminContent />} />
+        <Route path="videos" element={<AdminVideos />} />
         <Route path="examinations" element={<AdminExaminations />} />
         <Route path="settings" element={<AdminSettings />} />
         <Route path="audit-logs" element={<AdminAuditLogs />} />

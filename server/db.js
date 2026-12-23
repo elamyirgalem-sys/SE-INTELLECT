@@ -9,11 +9,13 @@ export const DATA_DIR = path.join(__dirname, 'data');
 export const UPLOAD_ROOT = path.join(__dirname, 'uploads');
 export const RESOURCE_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'resources');
 export const SEED_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'seed');
+export const VIDEO_UPLOAD_DIR = path.join(UPLOAD_ROOT, 'videos');
 export const DB_PATH = process.env.SEINTELLECT_DB || path.join(DATA_DIR, 'se-intellect.db');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(RESOURCE_UPLOAD_DIR, { recursive: true });
 fs.mkdirSync(SEED_UPLOAD_DIR, { recursive: true });
+fs.mkdirSync(VIDEO_UPLOAD_DIR, { recursive: true });
 
 export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA foreign_keys = ON;');
@@ -244,6 +246,26 @@ export function initSchema() {
       key TEXT PRIMARY KEY,
       value TEXT
     );
+    CREATE TABLE IF NOT EXISTS videos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      description TEXT,
+      subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
+      curriculum_id INTEGER REFERENCES curricula(id) ON DELETE SET NULL,
+      level TEXT,
+      visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','registered')),
+      status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published')),
+      file_path TEXT NOT NULL,
+      original_filename TEXT,
+      stored_filename TEXT,
+      mime_type TEXT,
+      file_size INTEGER NOT NULL DEFAULT 0,
+      uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      upload_date TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      views INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_videos_status ON videos(status, upload_date);
     CREATE INDEX IF NOT EXISTS idx_sessions_token ON user_sessions(token_hash);
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id, portal);
     CREATE INDEX IF NOT EXISTS idx_login_created ON login_activity(created_at);

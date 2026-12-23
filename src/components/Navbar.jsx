@@ -16,6 +16,7 @@ const LINKS = [
   { to: '/revision-notes', label: 'Revision Notes' },
   { to: '/practice', label: 'Practice Questions' },
   { to: '/study-resources', label: 'Study Resources' },
+  { to: '/videos', label: 'Video Studies' },
   { to: '/pricing', label: 'Donate' },
 ];
 

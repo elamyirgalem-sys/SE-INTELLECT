@@ -23,6 +23,7 @@ export default function Footer() {
             <Link to="/revision-notes">Revision Notes</Link>
             <Link to="/practice">Practice Questions</Link>
             <Link to="/study-resources">Study Resources</Link>
+            <Link to="/videos">Video Studies</Link>
           </div>
 
           <div className="footer-col">

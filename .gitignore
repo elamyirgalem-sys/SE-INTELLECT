@@ -21,6 +21,10 @@ server/data/*.sqlite3
 server/uploads/resources/
 server/uploads/tmp/
 server/uploads/seed/
+server/uploads/videos/
+
+# Local advertisement deliverables (not part of the web app)
+advertisement/
 
 # Logs and temporary files
 *.log

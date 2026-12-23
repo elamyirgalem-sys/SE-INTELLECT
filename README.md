@@ -80,7 +80,7 @@ The original brief asked for Supabase (Auth, Postgres, Storage, RLS). In this bu
 | Auth sessions / JWTs | `user_sessions` table storing **SHA-256 hashes** of session tokens, delivered as separate `httpOnly` cookies (`sei_session`, `sei_admin_session`) |
 | `login_activity` | `login_activity` table (successful and failed attempts, reason, IP, device, linked session) |
 | `admin_audit_logs` | `admin_audit_logs` table (who, what, entity, details JSON, IP, time) |
-| Postgres tables | SQLite (WAL mode, foreign keys) with the tables `curricula`, `qualifications`, `subjects`, `topics`, `resource_categories`, `resources`, `questions`, `attempts`, `saved_notes`, `saved_resources`, `bookmarks`, `activity_log`, `donations`, `settings` |
+| Postgres tables | SQLite (WAL mode, foreign keys) with the tables `curricula`, `qualifications`, `subjects`, `topics`, `resource_categories`, `resources`, `videos`, `questions`, `attempts`, `saved_notes`, `saved_resources`, `bookmarks`, `activity_log`, `donations`, `settings` |
 | Storage bucket `educational-resources` | Folder `server/uploads/resources/` served **only** through permission-checked API endpoints (`/api/resources/:id/file`, `/download`) |
 | RLS policies | Server-side authorisation on every endpoint: `requireStudent`, `requireAdmin`, `canAccessResource()` (public / registered students), ownership checks on student records |
 | Service-role key | Not needed — no privileged credentials exist in frontend code or configuration |
@@ -130,6 +130,7 @@ A private portal completely separate from the student experience, with its own l
 | **Live Activity** | Authenticated sessions that are active right now (respecting the configurable inactivity timeout), auto-refreshing every 10 seconds, with session start, last activity, idle/active status, device/IP and an **End session** action. |
 | **Student Progress** | Topic completion and practice performance per student, with averages and “active this week”. |
 | **Content Management (CMS)** | See below. |
+| **Video Studies** | Upload video lessons (MP4, WebM, MOV, M4V, OGG; up to 250 MB) with title, description, curriculum, subject, level, visibility (Public / Registered Students Only) and publish/draft status. Includes stats, search, watch preview, edit metadata, publish/unpublish, replace file and delete. Published videos appear immediately in the student **Video Studies** section (`/videos`). |
 | **Examination Management** | Create, edit, preview and delete multiple-choice, short-answer and structured questions with options, marking schemes, keywords, model answers and explanations. |
 | **Admin Settings** | Platform name, support email, inactivity timeout, registration availability, site announcement; administrator accounts (invite with your own password, suspend/reactivate); curricula & qualifications; resource categories; subjects & topics (including full revision-note content editing); the donation number (default `0701160820`); **Donations** tab listing every pledge with confirmed total, Airtel/Mastercard counts, status (pledged → confirmed → cancelled) and delete. |
 | **Audit Logs** | Every administrative action with administrator, action, entity, details JSON and IP address. Entries are written by the server only. |
@@ -144,6 +145,10 @@ A private portal completely separate from the student experience, with its own l
 - **Content statistics**: totals per category, storage used, downloads and recently uploaded files.
 - **Automatic integration**: a published resource is immediately searchable and visible on the matching student subject page, the Past Papers / Study Resources / Revision Notes libraries and site search, subject to its visibility. Drafts are never visible to students.
 - **Duplicate detection** uses the SHA-256 checksum of the file; an identical file returns a clear warning (`DUPLICATE_FILE`) instead of silently overwriting.
+
+### Video Studies
+
+Students can watch teacher-uploaded video lessons at `/videos` (linked in the navbar, footer and Home page) using an HTML5 player with HTTP byte-range streaming for smooth seeking, subject/search filters, a lesson list and view counts. Administrators manage lessons at `/admin/videos`: upload a video file, set its title, description, curriculum, subject, level, visibility and publish status, then watch a preview, edit details, replace the file, publish/unpublish or delete it. A published video appears in the student section immediately; drafts stay hidden. Videos are stored under `server/uploads/videos/` (excluded from git) and tracked in the `videos` table with full audit logging.
 
 ### Authentic materials policy
 
@@ -178,10 +183,10 @@ npm start
 npm run test:e2e
 ```
 
-`tests/e2e.mjs` drives the real app in Chrome/Edge with `playwright-core` and covers **176 checks**:
+`tests/e2e.mjs` drives the real app in Chrome/Edge with `playwright-core` and covers **190 checks**:
 
 - API health and rejection of unauthenticated admin requests
-- Administrator login page, invalid credentials, show/hide password, successful login, sidebar and all nine portal pages, settings tabs, question preview
+- Administrator login page, invalid credentials, show/hide password, successful login, sidebar and all ten portal pages, settings tabs, question preview
 - Student registration, role/cookie isolation, appearance in Registered Students, profile modal
 - Failed vs successful logins recorded separately in Login Activity
 - Students blocked from `/admin/*`, all `/api/admin/*` endpoints and role escalation
@@ -193,10 +198,11 @@ npm run test:e2e
 - 3D animated logo: six-face cube with the SE-INTELLECT emblem on every face and a running rotation animation
 - Donate page: navbar link renamed, no premium/paid content, both methods (Airtel Mobile Money + Mastercard) show 0701 160 820, copy-number button, Airtel and Mastercard pledges → receipts with references and instructions, validation, private admin API, old plan-interest endpoint gone
 - Admin Donations tab: pledges listed, status changed to confirmed, confirmed total updates, test pledges deleted in cleanup
+- Video Studies: admin upload, public API, byte-range streaming (200 + 206), admin page listing, student player and navbar link, unpublish hides / re-publish restores, test video deleted in cleanup
 - ELAM AI assistant: status endpoint, input validation, greeting, "hi" reply, illustrated animated avatar (launcher, header, replies), photosynthesis explanation with topic link, quadratic formula with rendered KaTeX, all 12 subjects listed, quick calculation, polite fallback, new-chat reset, History topic answer, link navigation, and a 390 px mobile layout check
 - LLM mode (`tests/llm-mock.mjs`, run separately with `node tests/llm-mock.mjs`): mock OpenAI-compatible provider — model call, key/base URL/model, ELAM system prompt, history forwarding, local greetings without a model call, and fallback to the library when the provider is down
 - Mobile (390 px) and tablet (820 px) overflow checks for the student site, donate page/modal and admin portal
-- Audit log entries, admin logout and session revocation, cleanup of test resources and test donation pledges
+- Audit log entries, admin logout and session revocation, cleanup of test resources, test videos and test donation pledges
 
 The suite creates uniquely named test students (which remain in a development database) and deletes the test resources it uploads. Run it against a fresh seeded database, then `npm run seed:reset` again if you want a completely clean library.
 

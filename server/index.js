@@ -11,6 +11,7 @@ import adminAuthRoutes from './routes/admin-auth.js';
 import adminRoutes from './routes/admin.js';
 import publicRoutes from './routes/public.js';
 import aiRoutes from './routes/ai.js';
+import videoRoutes from './routes/videos.js';
 import studentRoutes from './routes/student.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -74,6 +75,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/admin/auth', adminAuthRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api', videoRoutes);
 app.use('/api', publicRoutes);
 app.use('/api', studentRoutes);
 

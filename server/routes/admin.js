@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
-import { db, nowIso, parseJson, audit, getSetting, setSetting, SERVER_ROOT, UPLOAD_ROOT, RESOURCE_UPLOAD_DIR } from '../db.js';
+import { db, nowIso, parseJson, audit, getSetting, setSetting, SERVER_ROOT, UPLOAD_ROOT, RESOURCE_UPLOAD_DIR, VIDEO_UPLOAD_DIR } from '../db.js';
 import { asyncHandler, paginate, safeInt, clientIp, deviceLabel, startOfDay, endOfDay, addDays, startOfWeek, parseDateOnly } from '../helpers.js';
 import { requireAdmin } from '../middleware.js';
 import { activeSessionCount, getUserFull, revokeAllSessions } from '../user-service.js';
 import { hashSecret, isValidEmail, passwordIssues, slugify, verifySecret } from '../security.js';
 import { RESOURCE_SELECT } from './public.js';
+import { VIDEO_SELECT, serializeVideo } from './videos.js';
 import { resourceCategories } from '../content/curricula.js';
 
 const router = express.Router();
@@ -1712,6 +1713,188 @@ router.delete('/donations/:id', asyncHandler(async (req, res) => {
   if (!row) return res.status(404).json({ error: 'Donation not found.' });
   db.prepare('DELETE FROM donations WHERE id = ?').run(id);
   audit(req, 'donation.delete', 'donation', id, { reference: row.reference, email: row.email, amount: row.amount, method: row.method });
+  res.json({ ok: true });
+}));
+
+// ============================================================
+// VIDEO STUDIES — administrator upload & management
+// ============================================================
+
+const VIDEO_ALLOWED_EXT = new Set(['mp4', 'webm', 'mov', 'm4v', 'ogv', 'ogg']);
+const VIDEO_MIME_BY_EXT = {
+  mp4: 'video/mp4',
+  m4v: 'video/x-m4v',
+  webm: 'video/webm',
+  ogv: 'video/ogg',
+  ogg: 'video/ogg',
+  mov: 'video/quicktime',
+};
+const MAX_VIDEO_SIZE = 250 * 1024 * 1024;
+
+const videoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, TMP_DIR),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '');
+      cb(null, `${crypto.randomUUID()}${ext}`);
+    },
+  }),
+  limits: { fileSize: MAX_VIDEO_SIZE, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').slice(1).toLowerCase();
+    if (!VIDEO_ALLOWED_EXT.has(ext)) {
+      return cb(new HttpError(400, `Unsupported video format "${ext ? '.' + ext : 'unknown'}". Allowed formats: MP4, WebM, MOV, M4V, OGG.`));
+    }
+    cb(null, true);
+  },
+});
+
+function storeVideoFile(file) {
+  const originalFilename = decodeOriginalName(file.originalname);
+  const ext = path.extname(originalFilename).slice(1).toLowerCase();
+  if (!VIDEO_ALLOWED_EXT.has(ext)) throw new HttpError(400, 'Unsupported video format.');
+  const stored = `${crypto.randomUUID()}.${ext}`;
+  const dest = path.join(VIDEO_UPLOAD_DIR, stored);
+  try { fs.renameSync(file.path, dest); }
+  catch { fs.copyFileSync(file.path, dest); safeUnlink(file.path); }
+  const size = fs.statSync(dest).size;
+  if (size === 0) { safeUnlink(dest); throw new HttpError(400, 'The uploaded video is empty.'); }
+  return {
+    stored,
+    dest,
+    relPath: `uploads/videos/${stored}`,
+    ext,
+    size,
+    mime: VIDEO_MIME_BY_EXT[ext] || 'video/mp4',
+    originalFilename,
+  };
+}
+
+function parseVideoBody(body, existing = null) {
+  const title = trim(body?.title ?? existing?.title, 180);
+  if (!title) throw new HttpError(400, 'Please enter a video title.');
+  const description = trim(body?.description ?? existing?.description, 3000);
+  const level = trim(body?.level ?? existing?.level, 80);
+  const visibility = String(body?.visibility ?? existing?.visibility ?? 'public');
+  if (!['public', 'registered'].includes(visibility)) throw new HttpError(400, 'Invalid visibility.');
+  const status = String(body?.status ?? existing?.status ?? 'published');
+  if (!['draft', 'published'].includes(status)) throw new HttpError(400, 'Invalid status.');
+  const subjectIdRaw = String(body?.subjectId ?? (existing?.subject_id ?? ''));
+  const curriculumIdRaw = String(body?.curriculumId ?? (existing?.curriculum_id ?? ''));
+  const subjectId = /^\d+$/.test(subjectIdRaw) ? Number(subjectIdRaw) : null;
+  const curriculumId = /^\d+$/.test(curriculumIdRaw) ? Number(curriculumIdRaw) : null;
+  if (subjectId && !db.prepare('SELECT 1 AS ok FROM subjects WHERE id = ?').get(subjectId)) throw new HttpError(400, 'Selected subject does not exist.');
+  if (curriculumId && !db.prepare('SELECT 1 AS ok FROM curricula WHERE id = ?').get(curriculumId)) throw new HttpError(400, 'Selected curriculum does not exist.');
+  return { title, description: description || null, level: level || null, visibility, status, subjectId, curriculumId };
+}
+
+function getVideoRow(id) {
+  return db.prepare(`${VIDEO_SELECT} WHERE v.id = ?`).get(id);
+}
+
+router.get('/videos', asyncHandler(async (req, res) => {
+  const search = String(req.query.search || '').trim().slice(0, 120);
+  const status = String(req.query.status || '').trim();
+  const where = [];
+  const params = [];
+  if (search) { where.push('(v.title LIKE ? OR v.description LIKE ? OR s.name LIKE ?)'); const like = `%${search}%`; params.push(like, like, like); }
+  if (status === 'published' || status === 'draft') { where.push('v.status = ?'); params.push(status); }
+  const items = db.prepare(`${VIDEO_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY v.upload_date DESC, v.id DESC`).all(...params).map((r) => ({
+    ...serializeVideo(r, req),
+    originalFilename: r.original_filename,
+    fileExt: String(r.stored_filename || '').split('.').pop().toLowerCase(),
+    uploadedBy: r.uploaded_by,
+  }));
+  const totalSize = db.prepare('SELECT COALESCE(SUM(file_size), 0) AS s FROM videos').get().s;
+  res.json({
+    items,
+    summary: {
+      total: items.length,
+      allTotal: db.prepare('SELECT COUNT(*) AS c FROM videos').get().c,
+      published: db.prepare("SELECT COUNT(*) AS c FROM videos WHERE status = 'published'").get().c,
+      drafts: db.prepare("SELECT COUNT(*) AS c FROM videos WHERE status = 'draft'").get().c,
+      totalViews: db.prepare('SELECT COALESCE(SUM(views), 0) AS c FROM videos').get().c,
+      storageBytes: totalSize,
+    },
+  });
+}));
+
+router.post('/videos', runUpload(videoUpload.single('file')), asyncHandler(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Please choose a video file to upload.' });
+  let data;
+  try { data = parseVideoBody(req.body || {}); }
+  catch (err) { safeUnlink(req.file.path); throw err; }
+  let stored;
+  try { stored = storeVideoFile(req.file); }
+  catch (err) { safeUnlink(req.file.path); throw err; }
+  const now = nowIso();
+  const info = db.prepare(`
+    INSERT INTO videos (title, description, subject_id, curriculum_id, level, visibility, status, file_path, original_filename, stored_filename, mime_type, file_size, uploaded_by, upload_date, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    data.title, data.description, data.subjectId, data.curriculumId, data.level, data.visibility, data.status,
+    stored.relPath, stored.originalFilename, stored.stored, stored.mime, stored.size, req.admin.id, now, now
+  );
+  const id = Number(info.lastInsertRowid);
+  audit(req, 'video.create', 'video', id, { title: data.title, status: data.status, visibility: data.visibility, file: stored.originalFilename, size: stored.size });
+  res.status(201).json({ video: { ...serializeVideo(getVideoRow(id), req), originalFilename: stored.originalFilename, fileExt: stored.ext } });
+}));
+
+router.patch('/videos/:id', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM videos WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Video lesson not found.' });
+  const data = parseVideoBody(req.body || {}, existing);
+  const oldStatus = existing.status;
+  db.prepare(`
+    UPDATE videos SET title = ?, description = ?, subject_id = ?, curriculum_id = ?, level = ?, visibility = ?, status = ?, updated_at = ?
+    WHERE id = ?
+  `).run(data.title, data.description, data.subjectId, data.curriculumId, data.level, data.visibility, data.status, nowIso(), id);
+  const action = oldStatus !== data.status ? (data.status === 'published' ? 'video.publish' : 'video.unpublish') : 'video.update';
+  audit(req, action, 'video', id, { title: data.title, status: data.status, visibility: data.visibility });
+  res.json({ video: { ...serializeVideo(getVideoRow(id), req), originalFilename: existing.original_filename, fileExt: String(existing.stored_filename || '').split('.').pop().toLowerCase() } });
+}));
+
+router.post('/videos/:id/publish', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM videos WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Video lesson not found.' });
+  db.prepare("UPDATE videos SET status = 'published', updated_at = ? WHERE id = ?").run(nowIso(), id);
+  audit(req, 'video.publish', 'video', id, { title: existing.title });
+  res.json({ video: { ...serializeVideo(getVideoRow(id), req), originalFilename: existing.original_filename } });
+}));
+
+router.post('/videos/:id/unpublish', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM videos WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Video lesson not found.' });
+  db.prepare("UPDATE videos SET status = 'draft', updated_at = ? WHERE id = ?").run(nowIso(), id);
+  audit(req, 'video.unpublish', 'video', id, { title: existing.title });
+  res.json({ video: { ...serializeVideo(getVideoRow(id), req), originalFilename: existing.original_filename } });
+}));
+
+router.post('/videos/:id/replace-file', runUpload(videoUpload.single('file')), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM videos WHERE id = ?').get(id);
+  if (!existing) { if (req.file) safeUnlink(req.file.path); return res.status(404).json({ error: 'Video lesson not found.' }); }
+  if (!req.file) return res.status(400).json({ error: 'Please choose a replacement video file.' });
+  let stored;
+  try { stored = storeVideoFile(req.file); }
+  catch (err) { safeUnlink(req.file.path); throw err; }
+  db.prepare('UPDATE videos SET file_path = ?, original_filename = ?, stored_filename = ?, mime_type = ?, file_size = ?, updated_at = ? WHERE id = ?')
+    .run(stored.relPath, stored.originalFilename, stored.stored, stored.mime, stored.size, nowIso(), id);
+  if (existing.file_path && existing.file_path.startsWith('uploads/videos/')) safeUnlink(path.join(SERVER_ROOT, existing.file_path));
+  audit(req, 'video.replace_file', 'video', id, { title: existing.title, previous: existing.original_filename, replacement: stored.originalFilename });
+  res.json({ video: { ...serializeVideo(getVideoRow(id), req), originalFilename: stored.originalFilename, fileExt: stored.ext } });
+}));
+
+router.delete('/videos/:id', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT * FROM videos WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Video lesson not found.' });
+  db.prepare('DELETE FROM videos WHERE id = ?').run(id);
+  if (existing.file_path && existing.file_path.startsWith('uploads/videos/')) safeUnlink(path.join(SERVER_ROOT, existing.file_path));
+  audit(req, 'video.delete', 'video', id, { title: existing.title, filename: existing.original_filename });
   res.json({ ok: true });
 }));
 
