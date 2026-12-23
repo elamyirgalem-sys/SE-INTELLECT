@@ -63,6 +63,9 @@ Runs the API on `http://localhost:4000` (with auto-reload) and the Vite dev serv
 | `E2E_BASE_URL` | `http://localhost:4173` | Target for the e2e suite. |
 | `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` | test admin created by the suite | Administrator used by the e2e suite. |
 | `CHROME_PATH` | auto-detected Chrome/Edge | Browser executable for the e2e suite. |
+| `AI_API_KEY` | _(not set)_ | Optional. An OpenAI-compatible API key. When set, ELAM answers open-ended questions with that language model; when empty, ELAM answers from the built-in SE-INTELLECT library. |
+| `AI_BASE_URL` | `https://api.openai.com/v1` | Optional. Base URL for the OpenAI-compatible provider (e.g. Groq, OpenRouter, Gemini). |
+| `AI_MODEL` | `gpt-4o-mini` | Optional. Model name used when `AI_API_KEY` is set. |
 
 ---
 
@@ -102,7 +105,18 @@ If you later move to hosted Supabase, the table and column names were chosen to 
 - **Powerful search** (navbar button, `/` shortcut or `/search`) across subjects, topics, notes, past papers, questions, formulas and definitions.
 - **Accounts**: registration with curriculum, qualification and subject selection; secure login; password reset via a security question; profile editing.
 - **Donate page** (`/pricing`, also reachable at `/donate`; the navbar link is labelled **Donate**): SE-INTELLECT is free — there are no premium plans or paywalls. The page shows two ways to support the platform, both going to **0701 160 820**: **Airtel Mobile Money** (USSD steps, copy-number button) and **Debit / Credit Card (Mastercard)**. A donate form records a pledge with a reference (e.g. `SEI-D-0001`), chosen amount and method, then shows step-by-step completion instructions. Card numbers, PINs and OTPs are never collected on the site.
+- **ELAM — AI study assistant**: a floating "Ask ELAM" chat widget on every public page. ELAM greets students, answers questions about any of the 12 subjects (explanations from the revision notes, definitions, formulas with rendered maths, worked examples, model answers from the question bank), gives revision and exam technique advice, does quick calculations (arithmetic, percentages, square roots) and links each answer to the matching revision note and practice session. See the section below for how it answers.
 - Fully responsive (desktop, laptop, tablet, Android, iPhone) with reduced-motion support and print styles for results.
+
+### ELAM — the AI study assistant
+
+ELAM lives in `server/ai-tutor.js` (the brain) and `src/components/ElamAssistant.jsx` (the chat widget), served by `POST /api/ai/chat` and `GET /api/ai/status`.
+
+- **Works out of the box, no API key needed.** In `library` mode ELAM answers from the platform's own content: the 79 revision topics, 168 questions, a built-in glossary of ~130 school terms (osmosis, photosynthesis, Ohm's law, the quadratic formula, the Cold War, …) and study-skills guidance. It recognises greetings ("hello", "hi ELAM", "good morning"), thanks and goodbyes, explains what it can do, lists the subjects, matches practice questions from the bank and does safe arithmetic.
+- **Optional full LLM mode.** Set `AI_API_KEY` (plus `AI_BASE_URL` and `AI_MODEL` for non-OpenAI providers such as Groq, OpenRouter or Gemini's OpenAI-compatible endpoint) and ELAM sends open-ended questions to that model with a school-tutor system prompt, while still linking relevant revision notes. If the provider fails or times out, ELAM falls back to the library answer automatically.
+- **Animated avatar**: ELAM's portrait (`public/elam-avatar.webp` — a friendly young tutor with light brown skin and a wolfcut hairstyle) appears in the "Ask ELAM" launcher, the chat header and beside every reply, with a gentle floating motion, a pulsing orange ring and a playful wiggle on hover (all animations switch off for `prefers-reduced-motion`).
+- **Chat widget**: "Ask ELAM" floating button → chat panel with typing indicator, clickable suggestion chips, links to notes and practice, chat history kept in the browser (`localStorage`), a "new chat" reset, keyboard support (Esc closes) and a mobile layout that fits a 390 px screen.
+- **Rate limiting**: `POST /api/ai/chat` accepts up to 40 messages per 5 minutes per IP address and rejects empty or over-long (1000+ characters) messages.
 
 ### Administrator Portal (`/admin/login`)
 
@@ -164,7 +178,7 @@ npm start
 npm run test:e2e
 ```
 
-`tests/e2e.mjs` drives the real app in Chrome/Edge with `playwright-core` and covers **152 checks**:
+`tests/e2e.mjs` drives the real app in Chrome/Edge with `playwright-core` and covers **176 checks**:
 
 - API health and rejection of unauthenticated admin requests
 - Administrator login page, invalid credentials, show/hide password, successful login, sidebar and all nine portal pages, settings tabs, question preview
@@ -179,6 +193,8 @@ npm run test:e2e
 - 3D animated logo: six-face cube with the SE-INTELLECT emblem on every face and a running rotation animation
 - Donate page: navbar link renamed, no premium/paid content, both methods (Airtel Mobile Money + Mastercard) show 0701 160 820, copy-number button, Airtel and Mastercard pledges → receipts with references and instructions, validation, private admin API, old plan-interest endpoint gone
 - Admin Donations tab: pledges listed, status changed to confirmed, confirmed total updates, test pledges deleted in cleanup
+- ELAM AI assistant: status endpoint, input validation, greeting, "hi" reply, illustrated animated avatar (launcher, header, replies), photosynthesis explanation with topic link, quadratic formula with rendered KaTeX, all 12 subjects listed, quick calculation, polite fallback, new-chat reset, History topic answer, link navigation, and a 390 px mobile layout check
+- LLM mode (`tests/llm-mock.mjs`, run separately with `node tests/llm-mock.mjs`): mock OpenAI-compatible provider — model call, key/base URL/model, ELAM system prompt, history forwarding, local greetings without a model call, and fallback to the library when the provider is down
 - Mobile (390 px) and tablet (820 px) overflow checks for the student site, donate page/modal and admin portal
 - Audit log entries, admin logout and session revocation, cleanup of test resources and test donation pledges
 

@@ -800,6 +800,111 @@ async function main() {
   });
 
   // =========================================================
+  await step('ELAM AI study assistant', async () => {
+    const status = await api('GET', '/api/ai/status');
+    assert('ELAM status endpoint reports the assistant', status.status === 200 && status.data?.name === 'ELAM' && ['library', 'ai'].includes(status.data?.mode), `mode ${status.data?.mode}`);
+
+    const empty = await api('POST', '/api/ai/chat', { body: { message: '   ' } });
+    assert('ELAM rejects an empty message', empty.status === 400, `status ${empty.status}`);
+    const tooLong = await api('POST', '/api/ai/chat', { body: { message: 'a'.repeat(1001) } });
+    assert('ELAM rejects an over-long message', tooLong.status === 400, `status ${tooLong.status}`);
+
+    const hello = await api('POST', '/api/ai/chat', { body: { message: 'hello' } });
+    assert('ELAM greets a visitor through the API', hello.status === 200 && /ELAM/.test(hello.data?.text || '') && /(hello|good (morning|afternoon|evening))/i.test(hello.data?.text || ''), (hello.data?.text || '').split('\n')[0]);
+    assert('ELAM greeting offers follow-up suggestions', Array.isArray(hello.data?.suggestions) && hello.data.suggestions.length >= 3, `${hello.data?.suggestions?.length} suggestions`);
+
+    const elamCtx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const elam = await elamCtx.newPage();
+    const elamErrors = [];
+    elam.on('pageerror', (e) => elamErrors.push(e.message));
+    await elam.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await elam.waitForSelector('.elam-fab');
+    const fabPulse = await elam.evaluate(() => getComputedStyle(document.querySelector('.elam-fab-face')).animationName);
+    assert('Floating "Ask ELAM" button is visible on the public site', (await elam.locator('.elam-fab').isVisible()) && /Ask ELAM/i.test(await elam.locator('.elam-fab').innerText()));
+    await elam.locator('.elam-fab').click();
+    await elam.waitForSelector('#elam-panel');
+    assert('ELAM chat panel opens', await elam.locator('#elam-panel').isVisible());
+    const greetingText = await elam.locator('.elam-msg.is-elam .elam-bubble').first().innerText();
+    assert('ELAM introduces itself when the chat opens', /ELAM/.test(greetingText) && /study assistant/i.test(greetingText), greetingText.slice(0, 80));
+    assert('Greeting shows clickable suggestion chips', (await elam.locator('.elam-chip').count()) >= 3);
+
+    const avatarInfo = await elam.evaluate(() => {
+      const fab = document.querySelector('.elam-fab-face img');
+      const head = document.querySelector('.elam-avatar img');
+      const msg = document.querySelector('.elam-msg-avatar img');
+      const anim = (el) => (el ? getComputedStyle(el).animationName : '');
+      return {
+        fabLoaded: !!fab && fab.complete && fab.naturalWidth > 0,
+        headLoaded: !!head && head.complete && head.naturalWidth > 0,
+        msgLoaded: !!msg && msg.complete && msg.naturalWidth > 0,
+        headAnim: anim(head),
+        src: head ? head.getAttribute('src') : '',
+      };
+    });
+    avatarInfo.fabAnim = fabPulse;
+    assert('ELAM has an illustrated avatar in the launcher, header and replies', avatarInfo.fabLoaded && avatarInfo.headLoaded && avatarInfo.msgLoaded && /elam-avatar\.webp$/.test(avatarInfo.src), JSON.stringify(avatarInfo));
+    assert('ELAM avatar is animated (floating photo with pulsing ring)', avatarInfo.headAnim === 'elamFloat' && avatarInfo.fabAnim === 'elamPulse', `${avatarInfo.headAnim} / ${avatarInfo.fabAnim}`);
+
+    const sendElam = async (text, expectCount) => {
+      await elam.fill('#elam-input', text);
+      await elam.press('#elam-input', 'Enter');
+      await elam.waitForFunction((n) => document.querySelectorAll('.elam-msg.is-elam .elam-bubble:not(.elam-typing)').length >= n && !document.querySelector('.elam-typing'), expectCount, { timeout: 10000 });
+      await elam.waitForTimeout(150);
+      return (await elam.locator('.elam-msg.is-elam .elam-bubble:not(.elam-typing)').last().innerText()).trim();
+    };
+
+    const greetingReply = await sendElam('hi', 2);
+    assert('Typing "hi" gets a greeting from ELAM', /(hello|good (morning|afternoon|evening))/i.test(greetingReply) && /ELAM/.test(greetingReply), greetingReply.split('\n')[0]);
+
+    const photoReply = await sendElam('What is photosynthesis?', 3);
+    assert('ELAM explains photosynthesis', /photosynthesis/i.test(photoReply) && /chlorophyll|glucose|carbon dioxide/i.test(photoReply), photoReply.slice(0, 90));
+    const photoLink = await elam.locator('.elam-msg.is-elam').last().locator('.elam-link').first().getAttribute('href');
+    assert('ELAM links the answer to the matching revision note', /^\/subjects\/biology\/topics\//.test(photoLink || ''), photoLink || 'no link');
+
+    const formulaReply = await sendElam('What is the quadratic formula?', 4);
+    const formulaHasMath = await elam.locator('.elam-msg.is-elam').last().locator('.katex').count();
+    assert('ELAM answers formula questions and renders the maths', /quadratic formula/i.test(formulaReply) && formulaHasMath > 0, `${formulaHasMath} rendered maths nodes`);
+
+    const subjectsReply = await sendElam('What subjects do you teach?', 5);
+    const subjectNames = ['Mathematics', 'Biology', 'Chemistry', 'Physics', 'English', 'Business Studies', 'Economics', 'Computer Science', 'ICT', 'Geography', 'History', 'Additional Mathematics'];
+    assert('ELAM lists all 12 subjects it can help with', subjectNames.every((s) => subjectsReply.includes(s)), `${subjectNames.filter((s) => subjectsReply.includes(s)).length}/12 subjects`);
+
+    const calcReply = await sendElam('What is 15% of 200?', 6);
+    assert('ELAM answers quick calculations', /30/.test(calcReply), calcReply.split('\n')[0]);
+
+    const fallbackReply = await sendElam('zzzz qqqq wwww', 7);
+    assert('ELAM politely handles questions outside its notes', /(not sure|couldn.t find)/i.test(fallbackReply), fallbackReply.slice(0, 70));
+
+    await elam.locator('.elam-head-btn[title="Start a new chat"]').click();
+    await elam.waitForFunction(() => document.querySelectorAll('.elam-msg').length === 1);
+    assert('Starting a new chat resets ELAM to the greeting', (await elam.locator('.elam-msg').count()) === 1 && /ELAM/.test(await elam.locator('.elam-bubble').first().innerText()));
+
+    const topicReply = await sendElam('Explain the Cold War', 2);
+    assert('ELAM can explain a topic from any subject (History)', /cold war/i.test(topicReply) && /1945|1991|USA|USSR/i.test(topicReply), topicReply.slice(0, 90));
+    await elam.locator('.elam-msg.is-elam').last().locator('.elam-link').first().click();
+    await elam.waitForURL(/\/subjects\/history\/topics\/the-cold-war/, { timeout: 8000 });
+    assert('Clicking an ELAM link opens the revision note', /\/subjects\/history\/topics\/the-cold-war$/.test(elam.url()), elam.url());
+    assert('No uncaught JavaScript errors while using ELAM', elamErrors.length === 0, elamErrors.join(' | ').slice(0, 160));
+
+    // Mobile: the widget must fit a 390px screen without overflow
+    const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const mm = await mCtx.newPage();
+    await mm.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await mm.waitForSelector('.elam-fab');
+    await mm.locator('.elam-fab').click();
+    await mm.waitForSelector('#elam-panel');
+    const mOverflow = await mm.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const mBox = await mm.locator('#elam-panel').boundingBox();
+    assert('ELAM chat fits on mobile without horizontal overflow', mOverflow <= 1 && mBox && mBox.x >= 0 && mBox.x + mBox.width <= 390, `overflow ${mOverflow}px, panel ${Math.round(mBox?.x)}–${Math.round((mBox?.x || 0) + (mBox?.width || 0))}px`);
+    await mm.fill('#elam-input', 'hello');
+    await mm.press('#elam-input', 'Enter');
+    await mm.waitForFunction(() => document.querySelectorAll('.elam-msg.is-elam .elam-bubble:not(.elam-typing)').length >= 2 && !document.querySelector('.elam-typing'), null, { timeout: 10000 });
+    assert('ELAM replies on mobile', /(hello|good (morning|afternoon|evening))/i.test(await mm.locator('.elam-msg.is-elam .elam-bubble:not(.elam-typing)').last().innerText()));
+    await mCtx.close();
+    await elamCtx.close();
+  });
+
+  // =========================================================
   await step('Mobile responsiveness', async () => {
     const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     const m = await mobileCtx.newPage();

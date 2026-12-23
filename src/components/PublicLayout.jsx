@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar.jsx';
 import Footer from './Footer.jsx';
+import ElamAssistant from './ElamAssistant.jsx';
 
 export default function PublicLayout() {
   const { pathname, hash } = useLocation();
@@ -24,6 +25,7 @@ export default function PublicLayout() {
         <Outlet />
       </main>
       <Footer />
+      <ElamAssistant />
     </div>
   );
 }

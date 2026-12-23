@@ -424,7 +424,7 @@ export default {
               'Use the cosine rule: $a^2 = b^2 + c^2 - 2bc\\cos A$.',
               'Substitute: $a^2 = 7^2 + 10^2 - 2(7)(10)\\cos 65^\\circ$.',
               'Evaluate: $a^2 = 49 + 100 - 140(0.4226) \\approx 89.83$.',
-              'Take the positive square root: $a \\approx 9.48\text{ cm}$ (3 s.f.).',
+              'Take the positive square root: $a \\approx 9.48\\text{ cm}$ (3 s.f.).',
             ],
             answer: R`$a \approx 9.48\text{ cm}$`,
           },
