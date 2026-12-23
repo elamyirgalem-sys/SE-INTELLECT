@@ -121,6 +121,19 @@ if (!db.prepare('SELECT 1 AS ok FROM subjects LIMIT 1').get()) {
   execFileSync(process.execPath, [path.join(ROOT, 'server', 'seed.js')], { cwd: ROOT, stdio: 'inherit' });
 }
 
+// Optional first-run administrator for hosted deployments: set ADMIN_EMAIL and ADMIN_PASSWORD
+// (and optionally ADMIN_NAME) in the host's environment variables. It only runs when no
+// administrator exists yet, so changing the variables later has no effect on an existing admin.
+const hasAdmin = db.prepare("SELECT 1 AS ok FROM user_roles WHERE role = 'admin' LIMIT 1").get();
+if (!hasAdmin && process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
+  console.log('No administrator found — creating one from ADMIN_EMAIL / ADMIN_PASSWORD...');
+  try {
+    execFileSync(process.execPath, [path.join(ROOT, 'server', 'create-admin.js')], { cwd: ROOT, stdio: 'inherit', env: process.env });
+  } catch {
+    console.error('Administrator bootstrap failed. Check that ADMIN_PASSWORD has at least 10 characters and includes a letter and a number.');
+  }
+}
+
 const server = app.listen(PORT, HOST, () => {
   console.log(`SE-INTELLECT server running at http://localhost:${PORT} (listening on ${HOST})`);
   console.log(`  Student site:   http://localhost:${PORT}/`);

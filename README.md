@@ -285,12 +285,23 @@ If Git asks for a password, use a **Personal Access Token** (GitHub → Settings
 
 Afterwards, `git add .`, `git commit -m "..."` and `git push` publish any new changes.
 
-### Important: GitHub Pages cannot host the backend
+### Hosting the live site (for example on Render)
 
-GitHub Pages only serves static files, so it can show the frontend but **not** the Node.js API, login, admin portal, uploads or the SQLite database. To run the complete platform online, use a host that runs Node.js — for example Render, Railway, Fly.io or any VPS:
+GitHub stores the code; to run the full platform online, connect the repository to a host that runs Node.js (Render, Railway, Fly.io or a VPS). With [Render](https://render.com):
 
-- Build command: `npm install --include=dev && npm run build`
-- Start command: `node server/index.js` (the server listens on the `PORT` environment variable and binds `0.0.0.0`)
-- Runtime: Node.js **22.5 or newer** (the app uses the built-in `node:sqlite` module)
-- Add a persistent disk (e.g. mounted at `server/data` and `server/uploads`) if registrations, uploads and donations must survive restarts and redeploys.
-- No database server is needed — SQLite is embedded in the app.
+1. Sign in at Render with GitHub → **New +** → **Web Service** → choose the `SE-INTELLECT` repository.
+2. Settings:
+   - **Runtime:** Node
+   - **Build command:** `npm install --include=dev && npm run build`
+   - **Start command:** `node server/index.js`
+   - **Instance type:** Free (for testing) or Starter (for a permanent site)
+3. Environment variables:
+   - `NODE_VERSION` = `22.23.4` (must be **22.5 or newer** — the app uses the built-in `node:sqlite` module; the `.node-version` file also pins this)
+   - `ADMIN_EMAIL` and `ADMIN_PASSWORD` — optional, used **only on first boot** when no administrator exists yet, to create the first admin account automatically. `ADMIN_PASSWORD` needs at least 10 characters with a letter and a number.
+4. Click **Create Web Service**. The first boot seeds the library (12 subjects, 79 topics, 168 questions, 51 resources) and creates the admin from the environment variables. Your site is live at `https://<service-name>.onrender.com` and the portal at `/admin/login`.
+
+Notes:
+
+- **No database server is needed** — SQLite is embedded in the app.
+- On hosts with an **ephemeral filesystem** (Render's free instance type), the database and uploads reset whenever the service restarts or redeploys. For a permanent site, attach a **persistent disk** (e.g. mounted at `server/data` and `server/uploads`) on a paid instance type.
+- After the first administrator exists, `ADMIN_EMAIL` / `ADMIN_PASSWORD` are ignored; further admins are added from the Administrator Portal (Settings → Admins) or with `npm run admin:create`.
