@@ -203,6 +203,42 @@ try {
 
   await stopServer();
 
+  console.log('\n== Regression: boot when Supabase holds an EMPTY (unseeded) snapshot');
+  // Simulate the previously-uploaded empty snapshot by creating a real full-schema
+  // but unseeded SQLite DB (what the buggy parent connection used to upload).
+  const emptyDb = path.join(TMP, 'empty.db');
+  const initProc = spawn(process.execPath, ['-e', `import('./server/db.js').then(({db}) => { db.prepare('SELECT 1').get(); })`], {
+    cwd: ROOT, env: { ...env, SEINTELLECT_DB: emptyDb }, stdio: 'pipe',
+  });
+  await new Promise((resolve, reject) => {
+    initProc.once('exit', (code) => (code === 0 ? resolve() : reject(new Error('empty DB init failed'))));
+  });
+  const { DatabaseSync } = await import('node:sqlite');
+  const emptyCheck = new DatabaseSync(emptyDb, { readOnly: true });
+  const emptyCount = emptyCheck.prepare('SELECT COUNT(*) AS c FROM subjects').get().c;
+  emptyCheck.close();
+  assert('Prepared a full-schema empty snapshot with 0 subjects', emptyCount === 0, `${emptyCount} subjects`);
+  const emptyBytes = fs.readFileSync(emptyDb);
+  objects.set('state/se-intellect.db', emptyBytes);
+
+  const h3 = await startServer();
+  assert('Server boots with Supabase persistence enabled', h3.persistentStorage === 'supabase-storage');
+  const subjAfter = await fetch(`${BASE}/api/subjects`);
+  const subjData = await subjAfter.json();
+  assert('Empty remote snapshot does not leave the site with 0 subjects', subjData.subjects?.length === 12, `${subjData.subjects?.length} subjects`);
+  const metaAfter = await fetch(`${BASE}/api/meta`);
+  const metaData = await metaAfter.json();
+  assert('Curricula restored/re-seeded after empty snapshot', metaData.curricula?.length === 2, `${metaData.curricula?.length} curricula`);
+  await new Promise((r) => setTimeout(r, 1500));
+  const remoteNow = objects.get('state/se-intellect.db');
+  const verifyDb = path.join(TMP, 'verify.db');
+  fs.writeFileSync(verifyDb, remoteNow);
+  const check = new DatabaseSync(verifyDb, { readOnly: true });
+  const remoteSubjects = check.prepare('SELECT COUNT(*) AS c FROM subjects').get().c;
+  check.close();
+  assert('Empty snapshot was replaced with a seeded snapshot in Supabase', remoteSubjects === 12, `${remoteSubjects} subjects in remote snapshot`);
+  await stopServer();
+
   const failed = results.filter((r) => !r.pass);
   console.log(`\n========================================`);
   console.log(`Supabase sync: ${results.length - failed.length} passed, ${failed.length} failed, ${results.length} checks`);

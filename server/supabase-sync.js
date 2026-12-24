@@ -26,10 +26,17 @@ const URL_BASE = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '';
 const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'educational-resources';
 
+// Only the main web server process may restore or upload the DB snapshot.
+// Helper CLIs (seed.js, create-admin.js) also import db.js; if they ran restore
+// they would replace the DB file (new inode) under the running server's open
+// connection and cause an empty stale snapshot to be uploaded over good data.
+const IS_MAIN_PROCESS = path.basename(process.argv[1] || '') === 'index.js';
+
 export const DB_OBJECT = 'state/se-intellect.db';
 const UPLOADS_PREFIX = 'uploads/';
 
 export function syncEnabled() {
+  if (!IS_MAIN_PROCESS) return false;
   if (!URL_BASE || !KEY) return false;
   // Supabase projects are HTTPS; allow loopback HTTP only for local mock testing.
   return /^https:\/\//i.test(URL_BASE) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(URL_BASE);
@@ -200,6 +207,17 @@ export function scheduleDatabaseSync() {
 
 export async function flushDatabaseSync() {
   if (!syncEnabled() || !dbRaw || !dbPathRef) return;
+  // Never overwrite a good remote snapshot with an unseeded/empty local database.
+  // This can happen on first boot if a debounced timer fires before seeding finishes.
+  try {
+    const seeded = dbRaw.prepare('SELECT COUNT(*) AS c FROM subjects').get().c;
+    if (!seeded) {
+      console.log('[supabase-sync] Skipping snapshot upload: database has no subjects yet (not seeded).');
+      return;
+    }
+  } catch {
+    return;
+  }
   const snapshot = path.join(os.tmpdir(), `sei-sync-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.db`);
   try {
     const escaped = snapshot.replace(/'/g, "''");

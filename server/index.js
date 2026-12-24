@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { attachSessions } from './middleware.js';
 import { db, UPLOAD_ROOT, getSetting } from './db.js';
-import { flushAll, syncStatus } from './supabase-sync.js';
+import { flushAll, flushDatabaseSync, syncStatus } from './supabase-sync.js';
 import authRoutes from './routes/auth.js';
 import adminAuthRoutes from './routes/admin-auth.js';
 import adminRoutes from './routes/admin.js';
@@ -125,6 +125,8 @@ db.prepare('SELECT 1 AS ok').get();
 if (!db.prepare('SELECT 1 AS ok FROM subjects LIMIT 1').get()) {
   console.log('Empty library detected — seeding subjects, topics, questions and resources...');
   execFileSync(process.execPath, [path.join(ROOT, 'server', 'seed.js')], { cwd: ROOT, stdio: 'inherit' });
+  // Immediately mirror the freshly seeded DB so a later boot never restores an empty one.
+  await flushDatabaseSync();
 }
 
 // Optional first-run administrator for hosted deployments: set ADMIN_EMAIL and ADMIN_PASSWORD
