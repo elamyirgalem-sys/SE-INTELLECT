@@ -61,6 +61,9 @@ const mock = http.createServer(async (req, res) => {
     return send(200, data, 'application/octet-stream');
   }
   if (req.method === 'POST' || req.method === 'PUT') {
+    if (req.headers.apikey !== 'sb_secret_mockkey1234567890' || req.headers.authorization) {
+      return send(401, { error: 'Invalid API key format: new sb_secret_ keys must be sent on apikey only' });
+    }
     objects.set(objectPath, body);
     fs.writeFileSync(bucketFile(objectPath), body);
     return send(200, { Key: `${BUCKET}/${objectPath}` });
@@ -86,7 +89,7 @@ const env = {
   PORT: String(PORT),
   HOST: '127.0.0.1',
   SUPABASE_URL: MOCK_URL,
-  SUPABASE_SERVICE_ROLE_KEY: 'mock-service-role-key',
+  SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_mockkey1234567890',
   SUPABASE_STORAGE_BUCKET: BUCKET,
 };
 

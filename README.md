@@ -96,10 +96,10 @@ Render's free tier has an **ephemeral filesystem**, so its local SQLite file and
 
 1. Create a **free** project at [supabase.com](https://supabase.com).
 2. In **Storage → Buckets**, create a bucket named `educational-resources` (leave it **Private**).
-3. In **Project Settings → API**, copy the **Project URL** and the **service_role** key (server-side only — never put it in frontend code).
+3. In **Settings → API Keys**, copy the **Project URL** and the **Secret key** (`sb_secret_...`; or the legacy `service_role` key if your project still uses legacy keys). Both formats are supported — server-side only, never put it in frontend code.
 4. In the **Render Dashboard → your service → Environment**, add:
    - `SUPABASE_URL` = `https://<your-project-ref>.supabase.co`
-   - `SUPABASE_SERVICE_ROLE_KEY` = `<your service_role key>`
+   - `SUPABASE_SERVICE_ROLE_KEY` = `<your sb_secret_... secret key>`
    - `SUPABASE_STORAGE_BUCKET` = `educational-resources` (optional, this is the default)
 5. Redeploy. On boot the server restores `state/se-intellect.db` and `uploads/*` from the bucket (or seeds a fresh DB on first run), and mirrors every write back to Supabase Storage (debounced 900 ms, plus flushed on SIGTERM). `/api/health` will report `"persistentStorage": "supabase-storage"` when enabled.
 

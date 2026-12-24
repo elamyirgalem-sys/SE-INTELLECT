@@ -42,7 +42,12 @@ export function syncConfig() {
 }
 
 function authHeaders(extra = {}) {
-  return { Authorization: `Bearer ${KEY}`, apikey: KEY, ...extra };
+  const headers = { apikey: KEY, ...extra };
+  // New sb_secret_ keys are short non-JWT strings: Supabase requires them on the
+  // `apikey` header (Storage parses Bearer tokens as JWTs and rejects non-JWTs).
+  // Legacy service_role keys are JWTs (eyJ...) and also accept Authorization: Bearer.
+  if (KEY.startsWith('eyJ')) headers.Authorization = `Bearer ${KEY}`;
+  return headers;
 }
 
 async function storageFetch(subpath, options = {}) {
