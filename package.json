@@ -18,7 +18,8 @@
     "admin:create": "node server/create-admin.js",
     "generate:pdfs": "node scripts/generate-pdfs.js",
     "test:e2e": "node tests/e2e.mjs",
-    "test:sessions": "node tests/session-persistence.mjs"
+    "test:sessions": "node tests/session-persistence.mjs",
+    "test:sync": "node tests/supabase-sync.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.2.8",

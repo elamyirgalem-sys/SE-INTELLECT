@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { attachSessions } from './middleware.js';
 import { db, UPLOAD_ROOT, getSetting } from './db.js';
+import { flushAll, syncStatus } from './supabase-sync.js';
 import authRoutes from './routes/auth.js';
 import adminAuthRoutes from './routes/admin-auth.js';
 import adminRoutes from './routes/admin.js';
@@ -56,6 +57,7 @@ app.get('/api/health', (req, res) => {
     service: 'se-intellect',
     time: new Date().toISOString(),
     database: 'sqlite',
+    persistentStorage: syncStatus().enabled ? 'supabase-storage' : 'ephemeral',
     platformName: getSetting('platform_name', 'SE-INTELLECT'),
   });
 });
@@ -143,6 +145,18 @@ const server = app.listen(PORT, HOST, () => {
   console.log(`  Student site:   http://localhost:${PORT}/`);
   console.log(`  Admin portal:   http://localhost:${PORT}/admin/login`);
 });
+
+// Flush any pending Supabase Storage uploads before Render stops the instance.
+let shuttingDown = false;
+async function gracefulShutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try { await flushAll(); } catch (err) { console.warn('[supabase-sync] Shutdown flush failed:', err.message); }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 8000).unref();
+}
+process.on('SIGTERM', gracefulShutdown);
+process.on('SIGINT', gracefulShutdown);
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {

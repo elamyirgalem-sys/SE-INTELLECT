@@ -90,6 +90,21 @@ Nothing in the React app talks to the database directly, and no secrets are ship
 
 If you later move to hosted Supabase, the table and column names were chosen to map almost one-to-one (see `server/db.js`), and the API routes in `server/routes/` are the only place that would need to change.
 
+### Free Supabase Storage persistence (survive Render restarts)
+
+Render's free tier has an **ephemeral filesystem**, so its local SQLite file and uploads are wiped on every deploy/restart; Render's own persistent disk requires a **paid** plan. To make accounts, sessions and uploads survive Render restarts **for free**, the app can mirror its SQLite DB and uploaded files to a **Supabase Storage** bucket (Supabase's free tier is enough). The email/password auth system, password hashes, accounts and all 306 DB queries stay exactly the same — `server/supabase-sync.js` simply persists the DB file and uploads:
+
+1. Create a **free** project at [supabase.com](https://supabase.com).
+2. In **Storage → Buckets**, create a bucket named `educational-resources` (leave it **Private**).
+3. In **Project Settings → API**, copy the **Project URL** and the **service_role** key (server-side only — never put it in frontend code).
+4. In the **Render Dashboard → your service → Environment**, add:
+   - `SUPABASE_URL` = `https://<your-project-ref>.supabase.co`
+   - `SUPABASE_SERVICE_ROLE_KEY` = `<your service_role key>`
+   - `SUPABASE_STORAGE_BUCKET` = `educational-resources` (optional, this is the default)
+5. Redeploy. On boot the server restores `state/se-intellect.db` and `uploads/*` from the bucket (or seeds a fresh DB on first run), and mirrors every write back to Supabase Storage (debounced 900 ms, plus flushed on SIGTERM). `/api/health` will report `"persistentStorage": "supabase-storage"` when enabled.
+
+If the three variables are absent, persistence is a no-op and the app works exactly as before. Verify with `npm run test:sync` (uses a local mock Storage API to simulate a full server restart with the local disk wiped).
+
 ---
 
 ## 3. What is included
@@ -183,6 +198,8 @@ npm start
 
 # terminal 2
 npm run test:e2e
+npm run test:sessions   # persistent login across browser restarts (25 checks)
+npm run test:sync       # Supabase Storage persistence across a simulated Render redeploy (12 checks)
 ```
 
 `tests/e2e.mjs` drives the real app in Chrome/Edge with `playwright-core` and covers **190 checks**:
@@ -284,7 +301,7 @@ ELAM'S WORK/
 
 ## 9. Known limitations
 
-- **Local backend instead of hosted Supabase** — see section 2. All security requirements are enforced server-side, but there is no external managed database or object storage.
+- **Local backend instead of hosted Supabase** — see section 2. All security requirements are enforced server-side. Optional free Supabase Storage mirroring (section 2) makes data survive Render free-tier restarts without a paid disk.
 - **Auto-marking of written answers is keyword-based** (one mark per matched marking point). It is consistent and explainable, but it is not a human examiner; model answers and explanations are always shown after marking.
 - **Single-server deployment**: uploads live on local disk under `server/uploads/resources`, so horizontal scaling would require shared storage.
 - **E2E test students** are not deleted (there is no delete-student endpoint by design; accounts are suspended, not erased). Reset the database with `npm run seed:reset` for a clean state.

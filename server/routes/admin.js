@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import multer from 'multer';
 import { db, nowIso, parseJson, audit, getSetting, setSetting, SERVER_ROOT, UPLOAD_ROOT, RESOURCE_UPLOAD_DIR, VIDEO_UPLOAD_DIR } from '../db.js';
+import { scheduleFileUpload, scheduleFileDelete } from '../supabase-sync.js';
 import { asyncHandler, paginate, safeInt, clientIp, deviceLabel, startOfDay, endOfDay, addDays, startOfWeek, parseDateOnly } from '../helpers.js';
 import { requireAdmin } from '../middleware.js';
 import { activeSessionCount, getUserFull, revokeAllSessions } from '../user-service.js';
@@ -91,7 +92,13 @@ function decodeOriginalName(name) {
 }
 
 function safeUnlink(filePath) {
-  try { if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch { /* ignore */ }
+  try {
+    if (filePath && fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+      const rel = path.relative(SERVER_ROOT, filePath).replace(/\\/g, '/');
+      if (rel.startsWith('uploads/resources/') || rel.startsWith('uploads/videos/')) scheduleFileDelete(rel);
+    }
+  } catch { /* ignore */ }
 }
 
 function storeUploadedFile(file) {
@@ -108,6 +115,7 @@ function storeUploadedFile(file) {
   }
   const size = fs.statSync(dest).size;
   const checksum = crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex');
+  scheduleFileUpload(dest, `uploads/resources/${stored}`, MIME_BY_EXT[ext] || 'application/octet-stream');
   return {
     stored,
     dest,
@@ -1759,6 +1767,7 @@ function storeVideoFile(file) {
   catch { fs.copyFileSync(file.path, dest); safeUnlink(file.path); }
   const size = fs.statSync(dest).size;
   if (size === 0) { safeUnlink(dest); throw new HttpError(400, 'The uploaded video is empty.'); }
+  scheduleFileUpload(dest, `uploads/videos/${stored}`, VIDEO_MIME_BY_EXT[ext] || 'video/mp4');
   return {
     stored,
     dest,

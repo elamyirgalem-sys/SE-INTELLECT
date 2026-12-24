@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { restoreDatabase, restoreUploads, attachDatabaseSync, scheduleDatabaseSync } from './supabase-sync.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const SERVER_ROOT = __dirname;
@@ -17,10 +18,48 @@ fs.mkdirSync(RESOURCE_UPLOAD_DIR, { recursive: true });
 fs.mkdirSync(SEED_UPLOAD_DIR, { recursive: true });
 fs.mkdirSync(VIDEO_UPLOAD_DIR, { recursive: true });
 
-export const db = new DatabaseSync(DB_PATH);
+// Restore the persisted database snapshot from Supabase Storage (when configured)
+// before opening the connection so accounts, sessions and content survive deploys.
+await restoreDatabase(DB_PATH);
+await restoreUploads(UPLOAD_ROOT);
+
+const rawDb = new DatabaseSync(DB_PATH);
+
+// Wrap statements so any write schedules a mirrored snapshot to Supabase Storage.
+// Read-only methods stay direct; only .run() and .exec() mark the DB dirty.
+const db = new Proxy(rawDb, {
+  get(target, prop) {
+    if (prop === 'prepare') {
+      return (sql) => {
+        const stmt = target.prepare(sql);
+        return {
+          get: (...args) => stmt.get(...args),
+          all: (...args) => stmt.all(...args),
+          run: (...args) => {
+            const result = stmt.run(...args);
+            scheduleDatabaseSync();
+            return result;
+          },
+        };
+      };
+    }
+    if (prop === 'exec') {
+      return (sql) => {
+        const result = target.exec(sql);
+        scheduleDatabaseSync();
+        return result;
+      };
+    }
+    const value = target[prop];
+    return typeof value === 'function' ? value.bind(target) : value;
+  },
+});
+
+attachDatabaseSync(rawDb, DB_PATH);
 db.exec('PRAGMA foreign_keys = ON;');
 db.exec('PRAGMA journal_mode = WAL;');
 
+export { db };
 export const nowIso = () => new Date().toISOString();
 
 export function initSchema() {
