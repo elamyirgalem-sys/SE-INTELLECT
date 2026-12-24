@@ -1,18 +1,35 @@
 import { db, nowIso } from './db.js';
 import { sha256 } from './security.js';
+import { PERSISTENT_SESSION_MS, sessionDurationMs } from './user-service.js';
 
 export const STUDENT_COOKIE = 'sei_session';
 export const ADMIN_COOKIE = 'sei_admin_session';
 
-const cookieBase = { httpOnly: true, sameSite: 'lax', secure: false, path: '/' };
+// httpOnly keeps the token out of JavaScript (XSS-safe); SameSite=Lax protects against CSRF
+// on cross-site POSTs while still allowing normal navigation to the site from external links.
+// `secure` is enabled automatically whenever the request arrives over HTTPS (Render / custom domain).
+const cookieBase = { httpOnly: true, sameSite: 'lax', path: '/' };
 
-export function setSessionCookie(res, name, token, remember) {
-  const options = { ...cookieBase };
-  if (remember) options.maxAge = 30 * 24 * 60 * 60 * 1000;
-  res.cookie(name, token, options);
+function isSecureRequest(req) {
+  if (!req) return false;
+  if (req.secure) return true;
+  const forwarded = String(req.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return forwarded === 'https';
 }
 
-export function clearSessionCookie(res, name) {
+function cookieOptions(req, remember) {
+  const options = { ...cookieBase, secure: isSecureRequest(req) };
+  // A persistent cookie with Max-Age survives browser close and computer restart.
+  // Only browser-session-only when the user explicitly unticks "Remember me".
+  if (remember) options.maxAge = PERSISTENT_SESSION_MS;
+  return options;
+}
+
+export function setSessionCookie(res, name, token, remember, req) {
+  res.cookie(name, token, cookieOptions(req, remember));
+}
+
+export function clearSessionCookie(res, name, req) {
   res.clearCookie(name, cookieBase);
 }
 
@@ -34,7 +51,12 @@ function getSessionUser(token, portal) {
   if (row.status !== 'active') return null;
   const hasRole = db.prepare('SELECT 1 AS ok FROM user_roles WHERE user_id = ? AND role = ?').get(row.user_id, portal === 'admin' ? 'admin' : 'student');
   if (!hasRole) return null;
-  db.prepare('UPDATE user_sessions SET last_activity_at = ? WHERE id = ?').run(nowIso(), row.session_id);
+
+  // Sliding expiration: every authenticated request renews the server-side session so an
+  // active student is never logged out mid-session, even after many days of returning.
+  const now = nowIso();
+  const renewedExpires = new Date(Date.now() + sessionDurationMs(portal, !!row.remember)).toISOString();
+  db.prepare('UPDATE user_sessions SET last_activity_at = ?, expires_at = ? WHERE id = ?').run(now, renewedExpires, row.session_id);
   return {
     id: row.user_id,
     fullName: row.full_name,
@@ -47,7 +69,7 @@ function getSessionUser(token, portal) {
     createdAt: row.user_created_at,
     sessionId: row.session_id,
     sessionStartedAt: row.session_created_at,
-    lastActivityAt: nowIso(),
+    lastActivityAt: now,
     remember: !!row.remember,
   };
 }
@@ -60,14 +82,27 @@ export function attachSessions(req, res, next) {
     const studentToken = req.cookies?.[STUDENT_COOKIE];
     if (studentToken) {
       const user = getSessionUser(studentToken, 'student');
-      if (user) req.user = user;
-      else clearSessionCookie(res, STUDENT_COOKIE);
+      if (user) {
+        req.user = user;
+        // Keep the persistent cookie fresh on API calls (never on logout or static assets).
+        if (user.remember && req.path.startsWith('/api/') && !req.path.endsWith('/auth/logout')) {
+          setSessionCookie(res, STUDENT_COOKIE, studentToken, true, req);
+        }
+      } else {
+        clearSessionCookie(res, STUDENT_COOKIE, req);
+      }
     }
     const adminToken = req.cookies?.[ADMIN_COOKIE];
     if (adminToken) {
       const admin = getSessionUser(adminToken, 'admin');
-      if (admin) req.admin = admin;
-      else clearSessionCookie(res, ADMIN_COOKIE);
+      if (admin) {
+        req.admin = admin;
+        if (admin.remember && req.path.startsWith('/api/') && !req.path.endsWith('/auth/logout')) {
+          setSessionCookie(res, ADMIN_COOKIE, adminToken, true, req);
+        }
+      } else {
+        clearSessionCookie(res, ADMIN_COOKIE, req);
+      }
     }
   } catch (err) {
     console.error('Session attach error:', err.message);

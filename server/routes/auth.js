@@ -88,8 +88,10 @@ router.post('/register', asyncHandler(async (req, res) => {
     throw err;
   }
 
-  const session = createSession({ userId, portal: 'student', remember: false, req });
-  setSessionCookie(res, STUDENT_COOKIE, session.token, false);
+  // Newly registered students get a persistent session by default so returning to
+  // the site does not immediately ask them to sign in again.
+  const session = createSession({ userId, portal: 'student', remember: true, req });
+  setSessionCookie(res, STUDENT_COOKIE, session.token, true, req);
   db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now, userId);
   logLoginActivity({
     userId, email: data.email, fullName: data.fullName, portal: 'student', status: 'success',
@@ -133,7 +135,7 @@ router.post('/login', asyncHandler(async (req, res) => {
 
   failedAttempts.delete(key);
   const session = createSession({ userId: user.id, portal: 'student', remember, req });
-  setSessionCookie(res, STUDENT_COOKIE, session.token, remember);
+  setSessionCookie(res, STUDENT_COOKIE, session.token, remember, req);
   db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), user.id);
   logLoginActivity({
     userId: user.id, email: user.email, fullName: user.full_name, portal: 'student', status: 'success',
@@ -145,7 +147,7 @@ router.post('/login', asyncHandler(async (req, res) => {
 router.post('/logout', asyncHandler(async (req, res) => {
   const token = req.cookies?.[STUDENT_COOKIE];
   if (token) revokeSessionToken(token, 'student');
-  clearSessionCookie(res, STUDENT_COOKIE);
+  clearSessionCookie(res, STUDENT_COOKIE, req);
   res.json({ ok: true });
 }));
 
@@ -176,7 +178,7 @@ router.post('/forgot/reset', asyncHandler(async (req, res) => {
   }
   db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hashSecret(newPassword), nowIso(), user.id);
   revokeAllSessions(user.id, 'student');
-  clearSessionCookie(res, STUDENT_COOKIE);
+  clearSessionCookie(res, STUDENT_COOKIE, req);
   res.json({ ok: true, message: 'Your password has been reset. You can now sign in with your new password.' });
 }));
 

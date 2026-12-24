@@ -5,7 +5,7 @@ import { useAdminAuth } from '../../context/AdminAuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { usePageTitle } from '../../lib/hooks.js';
 import { LogoMark, Wordmark } from '../../components/Logo.jsx';
-import { Spinner } from '../../components/Ui.jsx';
+import { LoadingBlock, Spinner } from '../../components/Ui.jsx';
 
 export default function AdminLogin() {
   usePageTitle('Administrator Portal');
@@ -15,11 +15,12 @@ export default function AdminLogin() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (!loading && admin && !busy) return <Navigate to="/admin/dashboard" replace />;
+  if (loading) return <LoadingBlock label="Verifying administrator session…" />;
+  if (admin && !busy) return <Navigate to="/admin/dashboard" replace />;
 
   const submit = async (e) => {
     e.preventDefault();

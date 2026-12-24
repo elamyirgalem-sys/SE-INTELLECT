@@ -59,7 +59,7 @@ router.post('/login', asyncHandler(async (req, res) => {
 
   failedAttempts.delete(key);
   const session = createSession({ userId: user.id, portal: 'admin', remember, req });
-  setSessionCookie(res, ADMIN_COOKIE, session.token, remember);
+  setSessionCookie(res, ADMIN_COOKIE, session.token, remember, req);
   db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), user.id);
   logLoginActivity({ userId: user.id, email: user.email, fullName: user.full_name, portal: 'admin', status: 'success', ip, userAgent, sessionId: session.sessionId });
   req.admin = { id: user.id, email: user.email };
@@ -71,7 +71,7 @@ router.post('/logout', asyncHandler(async (req, res) => {
   const token = req.cookies?.[ADMIN_COOKIE];
   if (req.admin) audit(req, 'admin.logout', 'user', req.admin.id, null);
   if (token) revokeSessionToken(token, 'admin');
-  clearSessionCookie(res, ADMIN_COOKIE);
+  clearSessionCookie(res, ADMIN_COOKIE, req);
   res.json({ ok: true });
 }));
 

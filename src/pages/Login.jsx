@@ -5,11 +5,11 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { usePageTitle } from '../lib/hooks.js';
 import AuthShell from '../components/AuthShell.jsx';
-import { Spinner } from '../components/Ui.jsx';
+import { LoadingBlock, Spinner } from '../components/Ui.jsx';
 
 export default function Login() {
   usePageTitle('Login');
-  const { user, login } = useAuth();
+  const { user, loading, login } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -18,10 +18,13 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // While the saved session is being verified, avoid flashing the login form to
+  // someone who already has a valid session — take them straight to their dashboard.
+  if (loading) return <LoadingBlock label="Checking your session…" />;
   if (user && !submitting) return <Navigate to={from} replace />;
 
   const submit = async (e) => {

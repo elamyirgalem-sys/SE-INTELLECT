@@ -53,6 +53,7 @@ Runs the API on `http://localhost:4000` (with auto-reload) and the Vite dev serv
 | `npm run build` | Builds the React app into `dist/`. |
 | `npm start` | Serves the API and the built app on port `4173` (`PORT` to override). |
 | `npm run test:e2e` | Runs the browser end-to-end suite in `tests/e2e.mjs` against a running server. |
+| `npm run test:sessions` | Runs `tests/session-persistence.mjs` — verifies persistent login across refresh, browser close/reopen, session restoration, logout and HTTPS cookie flags. |
 
 ### Environment variables
 
@@ -159,7 +160,8 @@ The library contains **only original SE-INTELLECT practice materials** generated
 ## 4. Security model
 
 - Passwords hashed with **scrypt** and a per-user salt; verification is timing-safe.
-- Session tokens are random 256-bit values stored **only as SHA-256 hashes** in `user_sessions`; cookies are `httpOnly`, `SameSite=Lax`, and `Secure` when served over HTTPS.
+- Session tokens are random 256-bit values stored **only as SHA-256 hashes** in `user_sessions`; cookies are `httpOnly`, `SameSite=Lax`, and `Secure` when served over HTTPS (Render / custom domain).
+- **Persistent sessions:** "Remember me" is checked by default for both students and administrators. Signing in (or registering) sets a persistent `Max-Age=2592000` (30-day) httpOnly cookie and a matching 30-day server-side session, so closing the browser or restarting the computer does **not** sign the user out. The session's server-side expiry slides forward on every authenticated request and the persistent cookie is refreshed on API calls, so an active user stays signed in. On app load the site automatically calls `/api/auth/me` (and `/api/admin/auth/me`) to restore the session, and visiting `/login` or `/admin/login` with a valid session redirects straight to the dashboard. Only an explicit logout, revocation (e.g. password reset or admin "End session"), account suspension, or 30 days of inactivity ends a persistent session. Unticking "Remember me" still gives a browser-session-only cookie for shared devices.
 - Separate cookies for students (`sei_session`) and administrators (`sei_admin_session`) — signing out of one portal never affects the other.
 - Role checks on the server for every admin endpoint (`requireAdmin`), student endpoint (`requireStudent`) and resource download (`canAccessResource`).
 - Students cannot promote themselves: `PATCH /api/profile` ignores role fields; roles live in `user_roles`.
@@ -204,7 +206,9 @@ npm run test:e2e
 - Mobile (390 px) and tablet (820 px) overflow checks for the student site, donate page/modal and admin portal
 - Audit log entries, admin logout and session revocation, cleanup of test resources, test videos and test donation pledges
 
-The suite creates uniquely named test students (which remain in a development database) and deletes the test resources it uploads. Run it against a fresh seeded database, then `npm run seed:reset` again if you want a completely clean library.
+`tests/session-persistence.mjs` (run with `npm run test:sessions`, or `E2E_BASE_URL=... npm run test:sessions` against a running server) uses a real persistent Chrome profile and covers **25 checks**: registration/login persistent httpOnly cookies, default "Remember me", page refresh, closing and reopening the browser, automatic session restoration on `/login`, explicit logout revoking the server-side session and surviving browser reopen, the same lifecycle for the administrator portal, opt-out session-only cookies, and `Secure` + `Max-Age` cookie attributes for HTTPS deployments.
+
+The suites create uniquely named test students (which remain in a development database) and delete the test resources they upload. Run them against a fresh seeded database, then `npm run seed:reset` again if you want a completely clean library.
 
 ---
 

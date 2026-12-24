@@ -40,10 +40,18 @@ export function logLoginActivity({ userId = null, email = '', fullName = '', por
   ).run(userId, email || null, fullName || null, portal, status, failureReason, ip, userAgent ? String(userAgent).slice(0, 500) : null, sessionId, nowIso());
 }
 
+/** Persistent ("remember me") sessions last 30 days of inactivity and renew on use. */
+export const PERSISTENT_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Short, browser-session-only lifetime used only when a user opts out of "remember me". */
+export function sessionDurationMs(portal, remember = false) {
+  return remember ? PERSISTENT_SESSION_MS : (portal === 'admin' ? 8 : 12) * 60 * 60 * 1000;
+}
+
 export function createSession({ userId, portal, remember = false, req }) {
   const token = randomToken(32);
   const now = nowIso();
-  const durationMs = remember ? 30 * 24 * 60 * 60 * 1000 : (portal === 'admin' ? 8 : 12) * 60 * 60 * 1000;
+  const durationMs = sessionDurationMs(portal, remember);
   const expiresAt = new Date(Date.now() + durationMs).toISOString();
   const info = db.prepare(
     'INSERT INTO user_sessions (token_hash, user_id, portal, remember, ip, user_agent, created_at, last_activity_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'

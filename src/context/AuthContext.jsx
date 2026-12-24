@@ -24,8 +24,20 @@ export function AuthProvider({ children }) {
       .finally(() => {
         if (alive) setLoading(false);
       });
+
+    // Revalidate when the user returns to the tab/window after a while so a
+    // revoked or expired session is picked up without requiring a full reload.
+    const revalidate = () => {
+      if (document.visibilityState === 'visible') {
+        api.get('/auth/me').then((d) => { if (alive) setUser(d.user || null); }).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', revalidate);
+    window.addEventListener('focus', revalidate);
     return () => {
       alive = false;
+      document.removeEventListener('visibilitychange', revalidate);
+      window.removeEventListener('focus', revalidate);
     };
   }, []);
 

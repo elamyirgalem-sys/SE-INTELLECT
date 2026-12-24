@@ -25,8 +25,18 @@ export function AdminAuthProvider({ children }) {
       .finally(() => {
         if (alive) setLoading(false);
       });
+
+    const revalidate = () => {
+      if (document.visibilityState === 'visible') {
+        api.get('/admin/auth/me').then((d) => { if (alive) setAdmin(d.admin || null); }).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', revalidate);
+    window.addEventListener('focus', revalidate);
     return () => {
       alive = false;
+      document.removeEventListener('visibilitychange', revalidate);
+      window.removeEventListener('focus', revalidate);
     };
   }, []);
 
@@ -51,7 +61,6 @@ export function AdminAuthProvider({ children }) {
       setAdmin(d.admin || null);
       return d.admin || null;
     } catch {
-      setAdmin(null);
       return null;
     }
   }, []);
